@@ -1,0 +1,166 @@
+import * as THREE from 'three';
+import { LOW, MAX_PR, IDLE } from './tier';
+import { createMaterials } from './materials';
+import { createEnvironment } from './environment';
+import { createKit } from './kit';
+import { createPipeFactory } from './pipes';
+import { mergeStatic } from './mergeStatic';
+import { buildPool } from './equipment/Pool';
+import { buildRoomShell } from './equipment/RoomShell';
+import { buildPump } from './equipment/Pump';
+import { buildFilter } from './equipment/Filter';
+import { buildHeater } from './equipment/Heater';
+import { buildPipework } from './equipment/Pipework';
+import { buildCutCaps } from './equipment/CutCaps';
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+const STEP_TEXT = ['آماده‌سازی رندر', 'ساخت استخر و اتاق تجهیزات', 'بهینه‌سازی', 'رندر اولیه'];
+
+/**
+ * Framework-free 3D engine (one canvas). React only talks to its public API:
+ *   view / cut / labelAlpha / glow  -> plain objects that GSAP tweens
+ *   setLabels(items)                -> HTML labels projected onto the scene
+ *   setVisible(bool), showStaticView(cam), resize(), dispose()
+ * Performance: render on demand (full rate only while something moves, 20-30 fps for ambient animation),
+ * static shadow map, merged meshes, adaptive pixel ratio.
+ */
+export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } = {}) {
+  const RM = reducedMotion, t0 = performance.now();
+  const CUT = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.2); // clips everything with z > constant
+  const view = { px: 0, py: 13, pz: .5, tx: 0, ty: 0, tz: 0 };
+  const glow = { p: 0, f: 0, h: 0 };                              // pump / filter / heater glow strength
+  const labelAlpha = Array.from({ length: labelCount }, () => 0);
+  const V = new THREE.Vector3(), T = new THREE.Vector3();
+
+  let R, scene, cam, mats, flows = [], caps = [], water, wpos, wbase, labels = [];
+  let PR = MAX_PR, run = false, vis = true, ready = false, disposed = false, raf = 0, rt = 0;
+  let tw = -9, lt0 = -9, pv = 0, ft = 0, fn = 0;
+  const KS = [];
+
+  /* ---------- setup ---------- */
+  const onRestore = () => { R.shadowMap.needsUpdate = true; };
+  function setupRenderer() {
+    R = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'default' });
+    R.setPixelRatio(PR); R.localClippingEnabled = true;
+    R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .92;
+    R.shadowMap.enabled = true; R.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    R.shadowMap.autoUpdate = false; // the scene is static: shadow map is rendered once
+    canvas.addEventListener('webglcontextrestored', onRestore);
+    scene = new THREE.Scene(); scene.background = new THREE.Color(0x07121f);
+    cam = new THREE.PerspectiveCamera(40, 1, .1, 100);
+    createEnvironment(R, scene);
+
+    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1b2733, .28));
+    const sun = new THREE.DirectionalLight(0xfff1de, 1.25); sun.position.set(6, 12, 8); sun.target.position.set(0, -4, 0); scene.add(sun, sun.target);
+    sun.castShadow = true; sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
+    Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
+    if (!LOW) { const fill = new THREE.DirectionalLight(0xbfd8ff, .18); fill.position.set(-4, 3, 12); scene.add(fill); }
+    // wall lamps light the equipment room from inside (one lamp on weak devices)
+    (LOW ? [0] : [-2, 2]).forEach((x) => { const pl = new THREE.PointLight(0xffe9cf, LOW ? .85 : .55, LOW ? 11 : 9); pl.position.set(x, -3.0, -1.7); scene.add(pl); });
+
+    mats = createMaterials(CUT);
+    applySize();
+  }
+
+  function buildScene() {
+    const kit = createKit(scene), { pipe, flows: f } = createPipeFactory(scene, mats), ctx = { scene, kit, mats, CUT, pipe };
+    flows = f;
+    const pool = buildPool(ctx); water = pool.water; wpos = pool.waterPositions; wbase = pool.waterBase;
+    buildRoomShell(ctx); buildPump(ctx); buildFilter(ctx); buildHeater(ctx); buildPipework(ctx);
+    caps = buildCutCaps(ctx);
+  }
+
+  async function init(onProgress = () => {}) {
+    const steps = [setupRenderer, buildScene, () => mergeStatic(scene, [water]), () => { ready = true; R.shadowMap.needsUpdate = true; render(0, true); }];
+    for (let i = 0; i < steps.length; i++) {
+      onProgress(i / steps.length, STEP_TEXT[i]);
+      await nextFrame();
+      if (disposed) return;
+      steps[i]();
+    }
+    onProgress(1, STEP_TEXT[STEP_TEXT.length - 1]);
+    addEventListener('resize', onResize); document.addEventListener('visibilitychange', syncRun);
+    syncRun();
+  }
+
+  /* ---------- sizing ---------- */
+  function applySize() { const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); R.setPixelRatio(PR); }
+  function resize() { if (!R) return; applySize(); render((performance.now() - t0) / 1000, true); }
+  const onResize = () => { clearTimeout(rt); rt = setTimeout(resize, 150); }; // debounced: mobile URL bar show/hide must not rebuild the canvas
+
+  /* ---------- rendering ---------- */
+  function render(t = 0, dirty = true) {
+    if (!ready || disposed) return;
+    if (wpos && !RM && t - tw >= .05) { // water ripple at 20 updates/s
+      tw = t; const a = wpos.array;
+      for (let i = 0; i < a.length; i += 3) { const x = wbase[i], z = wbase[i + 2]; a[i + 1] = Math.sin(x * 1.6 + t * 1.4) * .05 + Math.cos(z * 2.2 + t * 1.1) * .04; }
+      wpos.needsUpdate = true;
+    }
+    if (!RM) for (const f of flows) f.offset.y = -t * .8; // 2 shared flow textures
+    if (dirty) { // camera, glow, cut cap and overlays only when the scroll position (or size) actually changed
+      const cz = CUT.constant;
+      caps.forEach((o) => { o.visible = false; });
+      if (cz < 3.99) { const o = cz > 2.7 ? caps[0] : cz > 1.5 ? caps[1] : caps[2]; o.visible = true; o.position.z = cz - .003; } // just behind the plane so it is never clipped
+      const gl = (m, h, k) => m.emissive.setHex(h).convertSRGBToLinear().multiplyScalar(k * .3);
+      gl(mats.steel, 0x0e5a6e, glow.p); gl(mats.motor, 0x0e5a6e, glow.p); gl(mats.filter, 0x6b5530, glow.f); gl(mats.heat, 0x7a3510, glow.h);
+      const k = innerWidth / innerHeight < .8 ? 1.6 : 1; // pull the camera back on portrait screens
+      T.set(view.tx, view.ty, view.tz); V.set(view.px, view.py, view.pz).sub(T).multiplyScalar(k).add(T);
+      cam.position.copy(V); cam.lookAt(T);
+      const vw = innerWidth, vh = innerHeight;
+      labels.forEach((l, i) => {
+        const o = labelAlpha[i] || 0;
+        if (o < .01) { if (l.o !== 0) { l.el.style.opacity = 0; l.o = 0; } return; }
+        V.set(...l.pos).project(cam);
+        l.el.style.transform = `translate(${Math.round((V.x + 1) / 2 * vw)}px,${Math.round((1 - V.y) / 2 * vh)}px) translate(-50%,-130%)`;
+        if (l.o !== o) { l.el.style.opacity = o; l.o = o; }
+      });
+    }
+    R.render(scene, cam);
+  }
+
+  function changed() {
+    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, glow.p, glow.f, glow.h, ...labelAlpha];
+    let d = a.length !== KS.length;
+    for (let i = 0; !d && i < a.length; i++) if (a[i] !== KS[i]) d = true;
+    if (d) { KS.length = 0; KS.push(...a); }
+    return d;
+  }
+
+  function loop(now) {
+    if (!run) return;
+    raf = requestAnimationFrame(loop);
+    const t = (now - t0) / 1000, d = changed();
+    if (!d && t - lt0 < IDLE) return; // nothing moved: only the ambient animation, at 20-30 fps
+    lt0 = t; render(t, d);
+    // adaptive resolution: if scrolling frames are slow, lower the pixel ratio step by step
+    if (d) {
+      if (pv && now - pv < 120) { ft += now - pv; fn++; }
+      pv = now;
+      if (fn >= 40) { const a = ft / fn; ft = fn = 0; if (a > 26 && PR > .85) { PR = Math.max(.8, PR - .25); resize(); } }
+    } else pv = 0;
+  }
+
+  function syncRun() {
+    const on = vis && !document.hidden && !RM && ready && !disposed;
+    if (on && !run) { run = true; raf = requestAnimationFrame(loop); } else if (!on) run = false;
+  }
+
+  /* ---------- public API ---------- */
+  function setLabels(items) { labels = items.map((l) => ({ ...l, o: -1 })); }
+  function setVisible(v) { vis = v; syncRun(); }
+  function showStaticView(c) { // reduced motion: final cutaway view, drawn once
+    Object.assign(view, { px: c[0], py: c[1], pz: c[2], tx: c[3], ty: c[4], tz: c[5] });
+    CUT.constant = .9; render(0, true);
+  }
+  function dispose() {
+    disposed = true; run = false; cancelAnimationFrame(raf); clearTimeout(rt);
+    removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', syncRun);
+    canvas.removeEventListener('webglcontextrestored', onRestore);
+    if (scene) scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    if (mats) Object.values(mats).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    flows.forEach((t) => t.dispose());
+    if (R) R.dispose(); // the context itself is kept so React StrictMode can re-create the engine on the same canvas
+  }
+
+  return { init, view, cut: CUT, glow, labelAlpha, setLabels, setVisible, showStaticView, resize, dispose };
+}
