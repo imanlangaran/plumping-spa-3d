@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { LOW } from './tier';
 
 const finish = (c, repeat = [1, 1]) => {
   const t = new THREE.CanvasTexture(c);
@@ -9,9 +8,9 @@ const finish = (c, repeat = [1, 1]) => {
   return t;
 };
 
-/** Procedural surface texture (stone, soil, tiles): noise + optional layers + grout lines. Half resolution on LOW. */
+/** Procedural surface texture (stone, soil, tiles): noise + optional layers + grout lines. */
 export function ctex(base, o = {}) {
-  const S = LOW ? 128 : 256, c = document.createElement('canvas');
+  const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const x = c.getContext('2d');
   x.scale(S / 256, S / 256);
@@ -27,12 +26,12 @@ export function ctex(base, o = {}) {
     for (let i = 0; i <= n; i++) { x.beginPath(); x.moveTo(i * g, 0); x.lineTo(i * g, 256); x.moveTo(0, i * g); x.lineTo(256, i * g); x.stroke(); }
   }
   const t = finish(c, [o.rx || 1, o.ry || 1]);
-  t.anisotropy = LOW ? 1 : 4;
+  t.anisotropy = 4;
   return t;
 }
 
 export function mosaicTexture() {
-  const S = LOW ? 64 : 128, c = document.createElement('canvas');
+  const S = 128, c = document.createElement('canvas');
   c.width = c.height = S;
   const x = c.getContext('2d');
   x.scale(S / 128, S / 128);
@@ -44,7 +43,7 @@ export function mosaicTexture() {
   return finish(c, [3, 1]);
 }
 
-/** Shared roughness map for metal and plastic parts (skipped on LOW) */
+/** Shared roughness map for metal and plastic parts */
 export function roughnessMap() {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const x = c.getContext('2d');

@@ -40,10 +40,10 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
   /* ---------- setup ---------- */
   const onRestore = () => { R.shadowMap.needsUpdate = true; };
   function setupRenderer() {
-    R = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'default' });
+    R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
     R.setPixelRatio(PR); R.localClippingEnabled = true;
     R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .92;
-    R.shadowMap.enabled = true; R.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
     R.shadowMap.autoUpdate = false; // the scene is static: shadow map is rendered once
     canvas.addEventListener('webglcontextrestored', onRestore);
     scene = new THREE.Scene(); scene.background = new THREE.Color(0x07121f);
@@ -52,7 +52,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
 
     scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1b2733, .28));
     const sun = new THREE.DirectionalLight(0xfff1de, 1.25); sun.position.set(6, 12, 8); sun.target.position.set(0, -4, 0); scene.add(sun, sun.target);
-    sun.castShadow = true; sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
     if (!LOW) { const fill = new THREE.DirectionalLight(0xbfd8ff, .18); fill.position.set(-4, 3, 12); scene.add(fill); }
     // wall lamps light the equipment room from inside (one lamp on weak devices)
@@ -136,7 +136,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     if (d) {
       if (pv && now - pv < 120) { ft += now - pv; fn++; }
       pv = now;
-      if (fn >= 40) { const a = ft / fn; ft = fn = 0; if (a > 26 && PR > .85) { PR = Math.max(.8, PR - .25); resize(); } }
+      if (fn >= 40) { const a = ft / fn; ft = fn = 0; if (a > 26 && PR > 1.1) { PR = Math.max(1, PR - .25); resize(); } }
     } else pv = 0;
   }
 

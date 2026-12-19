@@ -33,8 +33,10 @@ src/
 - Move equipment → the matching file in `three/equipment/` (pump offset: `PUMP_DX` in `Pump.js`)
 - Pipe routes → `three/equipment/Pipework.js`
 - Performance tuning → `three/tier.js` and `createEngine.js`
+- Sticky scroll stops → `STICK` in `hooks/useScrollStory.js` (magnet radius in screens; 0 disables)
 
 ## Notes
+- Mobile stays sharp: pixel ratio up to 2x, antialiasing and full-size textures on all devices; the resolution only drops (never below 1x) if scrolling frames are slow.
 - Three.js is pinned to `0.128.0` so the lighting, tone mapping and colour handling match the original page exactly.
   Newer versions (r155+) change colour management and light units, so lights/materials would need re-tuning.
 - The engine is plain Three.js on purpose: the scene is static, merged into ~25 draw calls, and shadows are rendered once.

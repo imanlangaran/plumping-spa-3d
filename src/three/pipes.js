@@ -26,7 +26,7 @@ export function createPipeFactory(scene, mats) {
     const P = points.map((p) => new THREE.Vector3(...p));
     for (let i = 1; i < P.length; i++) {
       const a = P[i - 1], b = P[i], len = a.distanceTo(b);
-      const g = new THREE.CylinderGeometry(radius, radius, len, LOW ? 10 : 16, 1), uv = g.attributes.uv, rep = Math.max(1, len / .7);
+      const g = new THREE.CylinderGeometry(radius, radius, len, LOW ? 14 : 16, 1), uv = g.attributes.uv, rep = Math.max(1, len / .7);
       for (let u = 0; u < uv.count; u++) uv.setY(u, uv.getY(u) * rep); // stripe repeat baked into the UVs
       const o = new THREE.Mesh(g, flow);
       o.position.copy(a).add(b).multiplyScalar(.5);
@@ -34,7 +34,7 @@ export function createPipeFactory(scene, mats) {
       o.castShadow = true; scene.add(o);
     }
     for (let i = 1; i < P.length - 1; i++) {
-      const j = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.18, LOW ? 10 : 16, LOW ? 7 : 10), base);
+      const j = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.18, LOW ? 14 : 16, LOW ? 9 : 10), base);
       j.position.copy(P[i]); scene.add(j);
     }
   }

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { LOW } from './tier';
 import { ctex, mosaicTexture, roughnessMap } from './textures';
 
 const col = (c) => new THREE.Color(c).convertSRGBToLinear();
@@ -13,8 +12,8 @@ export function createMaterials(CUT) {
   };
   const mc = (c, o) => M(c, Object.assign({ clippingPlanes: [CUT], side: THREE.DoubleSide }, o)); // clipped by the slice
   const sc = (m, s) => (m.userData.s = s, m);                                                    // s = world-space UV scale
-  const tx = (b, o) => { const t = ctex(b, o); return LOW ? { map: t } : { map: t, bumpMap: t, bumpScale: o.bump || .45 }; };
-  const rm = LOW ? null : roughnessMap();
+  const tx = (b, o) => { const t = ctex(b, o); return { map: t, bumpMap: t, bumpScale: o.bump || .45 }; };
+  const rm = roughnessMap();
   const m = {};
 
   m.deck = sc(mc(0xffffff, { roughness: .7, ...tx('#6b7075', { grout: '#4a4f54', cells: 2, n: 500 }) }), 2.5);
@@ -44,6 +43,6 @@ export function createMaterials(CUT) {
 
   // Cut-face cap: not clipped, drawn on the slicing plane so the ground always looks solid
   const ct = ctex('#5c5144', { n: 900, s: 3, rx: .33, ry: .33, layers: 1 });
-  m.cap = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, map: ct, bumpMap: LOW ? null : ct, bumpScale: .2, roughness: 1 });
+  m.cap = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, map: ct, bumpMap: ct, bumpScale: .2, roughness: 1 });
   return m;
 }
