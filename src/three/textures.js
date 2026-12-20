@@ -19,6 +19,16 @@ export function ctex(base, o = {}) {
     x.fillStyle = Math.random() < .5 ? 'rgba(255,255,255,.025)' : 'rgba(0,0,0,.035)';
     x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * (o.s || 2), 1 + Math.random() * (o.s || 2));
   }
+  if (o.vein) {
+    x.strokeStyle = o.vein; x.lineWidth = 1.2;
+    for (let i = 0; i < 7; i++) {
+      x.beginPath();
+      let px = Math.random() * 256, py = Math.random() * 256;
+      x.moveTo(px, py);
+      for (let k = 0; k < 5; k++) { px += Math.random() * 60 - 30; py += Math.random() * 60 - 30; x.lineTo(px, py); }
+      x.stroke();
+    }
+  }
   if (o.layers) { x.fillStyle = 'rgba(0,0,0,.14)'; for (let i = 0; i < 8; i++) x.fillRect(0, i * 32 + Math.random() * 10, 256, 2 + Math.random() * 3); }
   if (o.grout) {
     x.strokeStyle = o.grout; x.lineWidth = 2;

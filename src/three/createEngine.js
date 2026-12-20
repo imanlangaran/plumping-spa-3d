@@ -14,7 +14,7 @@ import { buildPipework } from './equipment/Pipework';
 import { buildCutCaps } from './equipment/CutCaps';
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
-const STEP_TEXT = ['آماده‌سازی رندر', 'ساخت استخر و اتاق تجهیزات', 'بهینه‌سازی', 'رندر اولیه'];
+const STEP_TEXT = ['آماده‌سازی رندر', 'ساخت استخر و زمین', 'ساخت اتاق تجهیزات', 'بهینه‌سازی', 'رندر اولیه'];
 
 /**
  * Framework-free 3D engine (one canvas). React only talks to its public API:
@@ -32,7 +32,8 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
   const labelAlpha = Array.from({ length: labelCount }, () => 0);
   const V = new THREE.Vector3(), T = new THREE.Vector3();
 
-  let R, scene, cam, mats, flows = [], caps = [], water, wpos, wbase, labels = [];
+  let R, scene, cam, mats, flows = [], caps = [], plantCaps = [], water, wpos, wbase, labels = [];
+  let ctx = null;
   let PR = MAX_PR, run = false, vis = true, ready = false, disposed = false, raf = 0, rt = 0;
   let tw = -9, lt0 = -9, pv = 0, ft = 0, fn = 0;
   const KS = [];
@@ -62,16 +63,20 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     applySize();
   }
 
-  function buildScene() {
-    const kit = createKit(scene), { pipe, flows: f } = createPipeFactory(scene, mats), ctx = { scene, kit, mats, CUT, pipe };
+  function buildPoolStep() {
+    const kit = createKit(scene), { pipe, flows: f } = createPipeFactory(scene, mats);
+    ctx = { scene, kit, mats, CUT, pipe };
     flows = f;
-    const pool = buildPool(ctx); water = pool.water; wpos = pool.waterPositions; wbase = pool.waterBase;
+    const pool = buildPool(ctx); water = pool.water; wpos = pool.waterPositions; wbase = pool.waterBase; plantCaps = pool.plantCaps;
+  }
+
+  function buildRoomStep() {
     buildRoomShell(ctx); buildPump(ctx); buildFilter(ctx); buildHeater(ctx); buildPipework(ctx);
     caps = buildCutCaps(ctx);
   }
 
   async function init(onProgress = () => {}) {
-    const steps = [setupRenderer, buildScene, () => mergeStatic(scene, [water]), () => { ready = true; R.shadowMap.needsUpdate = true; render(0, true); }];
+    const steps = [setupRenderer, buildPoolStep, buildRoomStep, () => mergeStatic(scene, [water]), () => { ready = true; R.shadowMap.needsUpdate = true; render(0, true); }];
     for (let i = 0; i < steps.length; i++) {
       onProgress(i / steps.length, STEP_TEXT[i]);
       await nextFrame();
@@ -101,6 +106,11 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
       const cz = CUT.constant;
       caps.forEach((o) => { o.visible = false; });
       if (cz < 3.99) { const o = cz > 2.7 ? caps[0] : cz > 1.5 ? caps[1] : caps[2]; o.visible = true; o.position.z = cz - .003; } // just behind the plane so it is never clipped
+      plantCaps.forEach((c) => { // fill the cut through the front plants while the plane passes through them
+        const on = cz > c.zmin && cz < c.zmax;
+        c.plane.visible = on; c.plane.position.z = cz;
+        for (const o of c.list) o.visible = on;
+      });
       const gl = (m, h, k) => m.emissive.setHex(h).convertSRGBToLinear().multiplyScalar(k * .3);
       gl(mats.steel, 0x0e5a6e, glow.p); gl(mats.motor, 0x0e5a6e, glow.p); gl(mats.filter, 0x6b5530, glow.f); gl(mats.heat, 0x7a3510, glow.h);
       const k = innerWidth / innerHeight < .8 ? 1.6 : 1; // pull the camera back on portrait screens
@@ -158,6 +168,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     canvas.removeEventListener('webglcontextrestored', onRestore);
     if (scene) scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     if (mats) Object.values(mats).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    plantCaps.forEach((c) => { c.plane.material.dispose(); c.list.forEach((o) => o.material.dispose()); });
     flows.forEach((t) => t.dispose());
     if (R) R.dispose(); // the context itself is kept so React StrictMode can re-create the engine on the same canvas
   }

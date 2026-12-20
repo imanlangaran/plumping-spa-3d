@@ -24,13 +24,14 @@ src/
     tier.js                         LOW-power detection (phones, <=4 GB / <=4 cores, data saver)
     textures.js, materials.js, environment.js, kit.js, pipes.js, mergeStatic.js
     equipment/
-      Pool, RoomShell, Pump, Filter, Heater, Pipework, CutCaps
+      Pool, Plants, RoomShell, Pump, Filter, Heater, Pipework, CutCaps
   styles/app.css
 ```
 
 ## Where to change things
 - Scroll stops, camera angles, texts, labels → `src/config/story.js`
 - Move equipment → the matching file in `three/equipment/` (pump offset: `PUMP_DX` in `Pump.js`)
+- Deck furniture and plant positions → bottom of `three/equipment/Pool.js` (plant look and the stencil caps that fill the cut: `Plants.js`)
 - Pipe routes → `three/equipment/Pipework.js`
 - Performance tuning → `three/tier.js` and `createEngine.js`
 - Sticky scroll stops → `STICK` in `hooks/useScrollStory.js` (magnet radius in screens; 0 disables)

@@ -20,9 +20,11 @@ export function mergeStatic(scene, skip = []) {
     let nv = 0, ni = 0;
     const gs = list.map((o) => { const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); nv += g.attributes.position.count; ni += g.index.count; return g; });
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    const C = list[0].geometry.attributes.color ? new Float32Array(nv * 3) : null; // per-vertex colour (foliage)
     let vo = 0, io = 0;
     gs.forEach((g) => {
       P.set(g.attributes.position.array, vo * 3); N.set(g.attributes.normal.array, vo * 3); U.set(g.attributes.uv.array, vo * 2);
+      if (C) C.set(g.attributes.color.array, vo * 3);
       const ix = g.index.array;
       for (let i = 0; i < ix.length; i++) I[io + i] = ix[i] + vo;
       vo += g.attributes.position.count; io += ix.length; g.dispose();
@@ -31,6 +33,7 @@ export function mergeStatic(scene, skip = []) {
     G.setAttribute('position', new THREE.BufferAttribute(P, 3));
     G.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     G.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+    if (C) G.setAttribute('color', new THREE.BufferAttribute(C, 3));
     G.setIndex(new THREE.BufferAttribute(I, 1));
     const f = list[0], m = new THREE.Mesh(G, f.material);
     m.castShadow = f.castShadow; m.receiveShadow = f.receiveShadow;
