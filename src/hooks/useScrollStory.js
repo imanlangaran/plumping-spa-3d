@@ -50,14 +50,13 @@ export function useScrollStory({ engine, journeyRef, cueRef, panelRefs, reducedM
         const panel = panelRefs.current[i];
         stops.push(e + hd * .4);
         tl.to(C, { ...to(viewOf(f)), duration: mv, ease: 'power3.inOut' }, at);
-        // slow push-in and sideways drift while holding, so a stop never feels frozen
-        tl.to(C, { ...to(viewOf({ ...f, dist: (f.dist || 6) * .93, az: (f.az ?? 0) - 6 })), ease: 'none', duration: hd }, e);
+        // the camera stays completely still while holding, so the labels stay fixed on their components
         gsap.set(panel, { autoAlpha: 0, y: 16 });
         tl.to(panel, { autoAlpha: 1, y: 0, duration: .25, ease: 'power2.out' }, e - .15);
         if (!last) tl.to(panel, { autoAlpha: 0, y: -10, duration: .2 }, out - .1);
         (f.lab || []).forEach((j) => {
           tl.to(LB, { [j]: 1, duration: .25 }, e - .05);
-          if (!last) tl.to(LB, { [j]: 0, duration: .2 }, out - .1);
+          if (!last) tl.to(LB, { [j]: 0, duration: .2 }, out - .2);
         });
         if (f.hl) {
           tl.to(HL, { [f.hl]: 1, duration: .4 }, e - .1);

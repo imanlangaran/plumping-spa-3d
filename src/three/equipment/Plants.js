@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { LOW, SG } from '../tier';
+import { SG } from '../tier';
 
 /* small seeded random generator, so every plant looks the same on every load */
 const rng = (s) => () => (s = s * 16807 % 2147483647) / 2147483647;
 
 /** Foliage clump: lumpy displaced sphere with per-vertex colour (light tips, dark underside). */
 function clump(r, seed) {
-  const g = new THREE.SphereGeometry(r, LOW ? 12 : 16, LOW ? 9 : 12), p = g.attributes.position, rnd = rng(seed),
+  const g = new THREE.SphereGeometry(r, 16, 12), p = g.attributes.position, rnd = rng(seed),
     a = [rnd() * 6, rnd() * 6, rnd() * 6], col = new Float32Array(p.count * 3),
     c1 = new THREE.Color(0x2b5e34).convertSRGBToLinear(), c2 = new THREE.Color(0x6aa84f).convertSRGBToLinear(),
     c = new THREE.Color(), v = new THREE.Vector3();
@@ -35,8 +35,8 @@ export function buildPlants({ scene, kit, mats, CUT }) {
   /* stencil cap: counts back/front faces of the clipped solids, then paints a flat colour on the slicing plane wherever the count is not 0 */
   function solidCap(kind, hex, order, meshes, z0, z1) {
     const s = solids[kind] || (solids[kind] = (() => {
-      const cm = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(hex).convertSRGBToLinear(), roughness: .85, side: THREE.DoubleSide,
+      const cm = new THREE.MeshPhongMaterial({
+        color: new THREE.Color(hex).convertSRGBToLinear(), specular: 0x000000, shininess: 4, side: THREE.DoubleSide,
         stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
         stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp
       });

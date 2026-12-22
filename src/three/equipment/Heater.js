@@ -12,6 +12,6 @@ export function buildHeater({ kit, mats }) {
   X(cyl(.06, .05, 16), mats.steel, 3.4, -3.8, .74, 0, 0, P2);
   X(cyl(.5, .12, 32), mats.dark, 2.8, -3.14, 0);
   X(new THREE.TorusGeometry(.46, .025, 8, 40), mats.steel, 2.8, -3.07, 0, 0, 0, P2);
-  X(BX(.82, .02, .08), mats.steel, 2.8, -3.09, 0);
-  X(BX(.82, .02, .08), mats.steel, 2.8, -3.09, 0, 0, P2);
+  X(BX(.82, .02, .08), mats.steel, 2.8, -3.066, 0);
+  X(BX(.82, .02, .08), mats.steel, 2.8, -3.064, 0, 0, P2); // sit above the lid top (y -3.08): coplanar faces flicker
 }

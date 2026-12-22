@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LOW } from './tier';
 
 const finish = (c, repeat = [1, 1]) => {
   const t = new THREE.CanvasTexture(c);
@@ -36,7 +37,7 @@ export function ctex(base, o = {}) {
     for (let i = 0; i <= n; i++) { x.beginPath(); x.moveTo(i * g, 0); x.lineTo(i * g, 256); x.moveTo(0, i * g); x.lineTo(256, i * g); x.stroke(); }
   }
   const t = finish(c, [o.rx || 1, o.ry || 1]);
-  t.anisotropy = 4;
+  t.anisotropy = LOW ? 2 : 4;
   return t;
 }
 
@@ -53,20 +54,32 @@ export function mosaicTexture() {
   return finish(c, [3, 1]);
 }
 
-/** Shared roughness map for metal and plastic parts */
-export function roughnessMap() {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
+/** Falling-water alpha map: mostly solid water with small lacy holes stretched along the flow. Scrolled down the sheet by the engine. */
+export function fallTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
   const x = c.getContext('2d');
-  x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2500; i++) { const v = 170 + Math.random() * 85 | 0; x.fillStyle = `rgba(${v},${v},${v},.5)`; x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 6, 1 + Math.random() * 2); }
-  for (let i = 0; i < 14; i++) {
-    const g = x.createRadialGradient(Math.random() * 256, Math.random() * 256, 2, Math.random() * 256, Math.random() * 256, 50);
-    g.addColorStop(0, 'rgba(255,255,255,.28)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 64, 128);
+  for (let i = 0; i < 90; i++) {
+    const g = 60 + Math.random() * 60 | 0, px = Math.random() * 64, py = Math.random() * 128;
+    x.fillStyle = `rgb(${g},${g},${g})`; x.beginPath();
+    x.ellipse(px, py, .8 + Math.random() * 1.8, 1.5 + Math.random() * 5, 0, 0, 6.2832); x.fill();
   }
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1.5);
   return t;
+}
+
+/** Foam alpha map: a square with feathered edges and speckle (the splash where the water lands is a rectangle). */
+export function foamTexture() {
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), im = x.createImageData(S, S);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const u = i / (S - 1), v = j / (S - 1), e = Math.min(1, Math.min(u, 1 - u, v, 1 - v) * 7);
+    const g = (e * (.7 + .3 * Math.random())) * 255 | 0, k = (j * S + i) * 4;
+    im.data[k] = im.data[k + 1] = im.data[k + 2] = g; im.data[k + 3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+  return new THREE.CanvasTexture(c);
 }
 
 /** Tiny gradient strip scrolled along a pipe to show the flow direction */

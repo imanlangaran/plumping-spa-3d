@@ -18,7 +18,7 @@ export function useEngine(canvasRef, reducedMotion) {
     (async () => {
       try {
         eng = createEngine(canvasRef.current, { reducedMotion, labelCount: LABELS.length });
-        await withTimeout(eng.init((value, text) => { if (!dead) setProgress({ value, text }); }), 10000);
+        await withTimeout(eng.init((value, text) => { if (!dead) setProgress({ value, text }); }), 20000);
         if (dead) return;
         setEngine(eng); setStatus('ready');
       } catch (e) {

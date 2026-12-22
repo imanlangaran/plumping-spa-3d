@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { LOW, MAX_PR, IDLE } from './tier';
+import { MAX_PR, MIN_PR, IDLE } from './tier';
 import { createMaterials } from './materials';
 import { createEnvironment } from './environment';
 import { createKit } from './kit';
 import { createPipeFactory } from './pipes';
 import { mergeStatic } from './mergeStatic';
 import { buildPool } from './equipment/Pool';
+import { surf } from './equipment/Waterfall';
 import { buildRoomShell } from './equipment/RoomShell';
 import { buildPump } from './equipment/Pump';
 import { buildFilter } from './equipment/Filter';
@@ -16,48 +17,55 @@ import { buildCutCaps } from './equipment/CutCaps';
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 const STEP_TEXT = ['آماده‌سازی رندر', 'ساخت استخر و زمین', 'ساخت اتاق تجهیزات', 'بهینه‌سازی', 'رندر اولیه'];
 
+/* Ambient light strengths. Matte surfaces use per-pixel Phong (cheaper than PBR) and no longer receive image-based ambient light,
+   so the hemisphere and sun are set a little higher than the PBR values to keep the same brightness. */
+const HEMI = .5, SUN = 1.75;
+
 /**
  * Framework-free 3D engine (one canvas). React only talks to its public API:
  *   view / cut / labelAlpha / glow  -> plain objects that GSAP tweens
  *   setLabels(items)                -> HTML labels projected onto the scene
  *   setVisible(bool), showStaticView(cam), resize(), dispose()
- * Performance: render on demand (full rate only while something moves, 20-30 fps for ambient animation),
- * static shadow map, merged meshes, adaptive pixel ratio.
+ * Performance: render on demand (full rate only while something moves, 20-30 fps for ambient animation), static shadow map,
+ * merged meshes, frozen static matrices, pre-compiled shaders, Phong for matte surfaces, dynamic resolution that is
+ * always full sharpness when the view is still.
  */
 export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } = {}) {
   const RM = reducedMotion, t0 = performance.now();
   const CUT = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.2); // clips everything with z > constant
   const view = { px: 0, py: 13, pz: .5, tx: 0, ty: 0, tz: 0 };
-  const glow = { p: 0, f: 0, h: 0 };                              // pump / filter / heater glow strength
+  const glow = { p: 0, f: 0, h: 0, s: 0 };                       // pump / filter / heater / skimmer glow strength
   const labelAlpha = Array.from({ length: labelCount }, () => 0);
   const V = new THREE.Vector3(), T = new THREE.Vector3();
 
-  let R, scene, cam, mats, flows = [], caps = [], plantCaps = [], water, wpos, wbase, labels = [];
+  let R, scene, cam, mats, flows = [], caps = [], plantCaps = [], water, wpos, wbase, waterfall, labels = [];
   let ctx = null;
   let PR = MAX_PR, run = false, vis = true, ready = false, disposed = false, raf = 0, rt = 0;
-  let tw = -9, lt0 = -9, pv = 0, ft = 0, fn = 0;
+  let lt0 = -9, pv = 0, ft = 0, fn = 0;
+  let slow = false, lastMove = 0, mv = 0; // dynamic resolution state (mv: consecutive moving frames)
   const KS = [];
 
   /* ---------- setup ---------- */
   const onRestore = () => { R.shadowMap.needsUpdate = true; };
   function setupRenderer() {
-    R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
+    // MSAA only where pixels are not already dense: at >=2x pixel ratio it costs time and adds almost no visible quality
+    R = new THREE.WebGLRenderer({ canvas, antialias: MAX_PR < 2, powerPreference: 'default' });
     R.setPixelRatio(PR); R.localClippingEnabled = true;
     R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .92;
-    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
     R.shadowMap.autoUpdate = false; // the scene is static: shadow map is rendered once
     canvas.addEventListener('webglcontextrestored', onRestore);
     scene = new THREE.Scene(); scene.background = new THREE.Color(0x07121f);
     cam = new THREE.PerspectiveCamera(40, 1, .1, 100);
     createEnvironment(R, scene);
 
-    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1b2733, .28));
-    const sun = new THREE.DirectionalLight(0xfff1de, 1.25); sun.position.set(6, 12, 8); sun.target.position.set(0, -4, 0); scene.add(sun, sun.target);
-    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x4a5766, HEMI)); // brighter ground tint lights vertical/side faces
+    const sun = new THREE.DirectionalLight(0xfff1de, SUN); sun.position.set(6, 12, 8); sun.target.position.set(0, -4, 0); scene.add(sun, sun.target);
+    sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); // 4x less memory than 2048, plenty for a static map
     Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
-    if (!LOW) { const fill = new THREE.DirectionalLight(0xbfd8ff, .18); fill.position.set(-4, 3, 12); scene.add(fill); }
-    // wall lamps light the equipment room from inside (one lamp on weak devices)
-    (LOW ? [0] : [-2, 2]).forEach((x) => { const pl = new THREE.PointLight(0xffe9cf, LOW ? .85 : .55, LOW ? 11 : 9); pl.position.set(x, -3.0, -1.7); scene.add(pl); });
+    { const fill = new THREE.DirectionalLight(0xbfd8ff, .18); fill.position.set(-4, 3, 12); scene.add(fill); }
+    // two wall lamps light the equipment room from inside
+    [-2, 2].forEach((x) => { const pl = new THREE.PointLight(0xffe9cf, .55, 9); pl.position.set(x, -3.0, -1.7); scene.add(pl); });
 
     mats = createMaterials(CUT);
     applySize();
@@ -65,9 +73,10 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
 
   function buildPoolStep() {
     const kit = createKit(scene), { pipe, flows: f } = createPipeFactory(scene, mats);
-    ctx = { scene, kit, mats, CUT, pipe };
+    ctx = { scene, kit, mats, CUT, pipe, RM };
     flows = f;
-    const pool = buildPool(ctx); water = pool.water; wpos = pool.waterPositions; wbase = pool.waterBase; plantCaps = pool.plantCaps;
+    const pool = buildPool(ctx);
+    water = pool.water; wpos = pool.waterPositions; wbase = pool.waterBase; plantCaps = pool.plantCaps; waterfall = pool.waterfall;
   }
 
   function buildRoomStep() {
@@ -75,8 +84,30 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     caps = buildCutCaps(ctx);
   }
 
+  /* Static objects never move: stop three.js from recomputing their matrices every frame.
+     Anything flagged `keep` (or inside a kept group) is animated by the engine and is skipped. */
+  function freezeStatic() {
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => {
+      if (o === scene) return;
+      for (let p = o; p && p !== scene; p = p.parent) if (p.userData.keep) return;
+      o.updateMatrix(); o.matrixAutoUpdate = false;
+    });
+  }
+  /* Compile every shader program up front, including those of objects hidden until the cut reaches them: no stutter while scrolling */
+  function warm() {
+    const hidden = [];
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try { R.compile(scene, cam); } catch (e) { /* older drivers: programs compile on first use instead */ }
+    hidden.forEach((o) => { o.visible = false; });
+  }
+
   async function init(onProgress = () => {}) {
-    const steps = [setupRenderer, buildPoolStep, buildRoomStep, () => mergeStatic(scene, [water]), () => { ready = true; R.shadowMap.needsUpdate = true; render(0, true); }];
+    const steps = [
+      setupRenderer, buildPoolStep, buildRoomStep,
+      () => { mergeStatic(scene, [water]); freezeStatic(); },
+      () => { warm(); ready = true; R.shadowMap.needsUpdate = true; render(0, true); }
+    ];
     for (let i = 0; i < steps.length; i++) {
       onProgress(i / steps.length, STEP_TEXT[i]);
       await nextFrame();
@@ -96,11 +127,9 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
   /* ---------- rendering ---------- */
   function render(t = 0, dirty = true) {
     if (!ready || disposed) return;
-    if (wpos && !RM && t - tw >= .05) { // water ripple at 20 updates/s
-      tw = t; const a = wpos.array;
-      for (let i = 0; i < a.length; i += 3) { const x = wbase[i], z = wbase[i + 2]; a[i + 1] = Math.sin(x * 1.6 + t * 1.4) * .05 + Math.cos(z * 2.2 + t * 1.1) * .04; }
-      wpos.needsUpdate = true;
-    }
+    // water surface: updated on EVERY rendered frame from the shared height function, so waterfall, foam and waves always agree
+    if (wpos && !RM) { const a = wpos.array; for (let i = 0; i < a.length; i += 3) a[i + 1] = surf(wbase[i], wbase[i + 2], t); wpos.needsUpdate = true; }
+    waterfall.update(t);
     if (!RM) for (const f of flows) f.offset.y = -t * .8; // 2 shared flow textures
     if (dirty) { // camera, glow, cut cap and overlays only when the scroll position (or size) actually changed
       const cz = CUT.constant;
@@ -112,10 +141,10 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
         for (const o of c.list) o.visible = on;
       });
       const gl = (m, h, k) => m.emissive.setHex(h).convertSRGBToLinear().multiplyScalar(k * .3);
-      gl(mats.steel, 0x0e5a6e, glow.p); gl(mats.motor, 0x0e5a6e, glow.p); gl(mats.filter, 0x6b5530, glow.f); gl(mats.heat, 0x7a3510, glow.h);
+      gl(mats.steel, 0x0e5a6e, glow.p); gl(mats.motor, 0x0e5a6e, glow.p); gl(mats.filter, 0x6b5530, glow.f); gl(mats.heat, 0x7a3510, glow.h); gl(mats.skim, 0x0e5a6e, glow.s);
       const k = innerWidth / innerHeight < .8 ? 1.6 : 1; // pull the camera back on portrait screens
       T.set(view.tx, view.ty, view.tz); V.set(view.px, view.py, view.pz).sub(T).multiplyScalar(k).add(T);
-      cam.position.copy(V); cam.lookAt(T);
+      cam.position.copy(V); cam.lookAt(T); cam.updateMatrixWorld(); // before projecting labels, or they lag one frame
       const vw = innerWidth, vh = innerHeight;
       labels.forEach((l, i) => {
         const o = labelAlpha[i] || 0;
@@ -129,7 +158,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
   }
 
   function changed() {
-    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, glow.p, glow.f, glow.h, ...labelAlpha];
+    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, glow.p, glow.f, glow.h, glow.s, ...labelAlpha];
     let d = a.length !== KS.length;
     for (let i = 0; !d && i < a.length; i++) if (a[i] !== KS[i]) d = true;
     if (d) { KS.length = 0; KS.push(...a); }
@@ -140,13 +169,16 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     if (!run) return;
     raf = requestAnimationFrame(loop);
     const t = (now - t0) / 1000, d = changed();
+    // dynamic resolution: a device that has shown it is slow renders at MIN_PR while the view is moving
+    // and returns to full sharpness 250 ms after it stops
+    if (d) { lastMove = now; mv++; if (slow && PR > MIN_PR && mv >= 4) { PR = MIN_PR; resize(); } }
+    else { mv = 0; if (PR < MAX_PR && now - lastMove > 250) { PR = MAX_PR; resize(); } }
     if (!d && t - lt0 < IDLE) return; // nothing moved: only the ambient animation, at 20-30 fps
     lt0 = t; render(t, d);
-    // adaptive resolution: if scrolling frames are slow, lower the pixel ratio step by step
     if (d) {
       if (pv && now - pv < 120) { ft += now - pv; fn++; }
       pv = now;
-      if (fn >= 40) { const a = ft / fn; ft = fn = 0; if (a > 26 && PR > 1.1) { PR = Math.max(1, PR - .25); resize(); } }
+      if (fn >= 30) { const a = ft / fn; ft = fn = 0; if (a > 26 && PR > MIN_PR + .01) { slow = true; PR = Math.max(MIN_PR, PR - .25); resize(); } }
     } else pv = 0;
   }
 
@@ -167,7 +199,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', syncRun);
     canvas.removeEventListener('webglcontextrestored', onRestore);
     if (scene) scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-    if (mats) Object.values(mats).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    if (mats) Object.values(mats).forEach((m) => { if (m.map) m.map.dispose(); if (m.alphaMap) m.alphaMap.dispose(); m.dispose(); });
     plantCaps.forEach((c) => { c.plane.material.dispose(); c.list.forEach((o) => o.material.dispose()); });
     flows.forEach((t) => t.dispose());
     if (R) R.dispose(); // the context itself is kept so React StrictMode can re-create the engine on the same canvas
