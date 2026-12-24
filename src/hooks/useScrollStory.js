@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
 import { CAM, SECTIONS } from '../config/story';
 import { createCameraController } from '../three/cameraController';
+import { resolveCamera } from '../three/framing';
 
 gsap.registerPlugin(ScrollTrigger, ScrollToPlugin);
 ScrollTrigger.config({ ignoreMobileResize: true }); // mobile URL bar must not trigger refreshes
@@ -19,6 +20,7 @@ const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home
 
 const scrollY = () => window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
 const viewportHeight = () => window.innerHeight || document.documentElement.clientHeight || 1;
+const viewportAspect = () => (window.innerWidth || document.documentElement.clientWidth || 1) / viewportHeight();
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 /** Document-space top of a non-sticky element (sticky elements report their stuck offsetTop). */
@@ -41,7 +43,7 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
   useEffect(() => {
     if (!engine) return;
     if (reducedMotion) {
-      engine.showStaticView(CAM.room);
+      engine.showStaticView(resolveCamera(CAM.room, viewportAspect()));
       navRef.current.navigate = null;
       return;
     }
@@ -130,18 +132,20 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
     };
 
     /* ---------- single navigation state ---------- */
-    const activate = (index, { instant = false, source = 'scroll' } = {}) => {
+    const activate = (index, { instant = false, source = 'scroll', duration = CAMERA_DURATION } = {}) => {
       const section = SECTIONS[index];
       if (!section) return;
       const changed = state.active !== index;
       state.active = index;
       setActiveIndex(index);
 
+      // Resolve responsive framing before tweening so orientation never flips mid-transition.
+      const camera = resolveCamera(section.camera, viewportAspect());
       if (instant) {
-        controller.setImmediate(section.camera, { cutTo: section.cut });
+        controller.setImmediate(camera, { cutTo: section.cut });
       } else {
-        controller.goTo(section.camera, {
-          cutTo: section.cut, duration: CAMERA_DURATION, ease: CAMERA_EASE, source
+        controller.goTo(camera, {
+          cutTo: section.cut, duration, ease: CAMERA_EASE, source
         });
       }
       if (changed || instant) applyVisuals(index, instant);
@@ -209,9 +213,12 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
         // Keep the selected section and re-target the scroll animation to its new rest position.
         const target = state.active;
         cancelProgrammatic();
+        activate(target, { source: 'refresh', duration: .35 });
         startProgrammaticScroll(target);
       } else {
-        syncActiveFromScroll({ source: 'refresh' });
+        // Always re-activate (not just on index change) so a viewport rotation/aspect change
+        // recomputes the responsive camera framing for the active section.
+        activate(sectionIndexAt(scrollY()), { source: 'refresh', duration: .35 });
       }
     };
     let resizeTimer = 0;

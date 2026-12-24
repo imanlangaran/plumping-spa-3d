@@ -13,6 +13,7 @@ import { buildFilter } from './equipment/Filter';
 import { buildHeater } from './equipment/Heater';
 import { buildPipework } from './equipment/Pipework';
 import { buildCutCaps } from './equipment/CutCaps';
+import { CAMERA_FOV } from './framing';
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 const STEP_TEXT = ['آماده‌سازی رندر', 'ساخت استخر و زمین', 'ساخت اتاق تجهیزات', 'بهینه‌سازی', 'رندر اولیه'];
@@ -62,7 +63,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pi
     R.shadowMap.autoUpdate = false; // the scene is static: shadow map is rendered once
     canvas.addEventListener('webglcontextrestored', onRestore);
     scene = new THREE.Scene(); scene.background = new THREE.Color(0x07121f);
-    cam = new THREE.PerspectiveCamera(40, 1, .1, 100);
+    cam = new THREE.PerspectiveCamera(CAMERA_FOV, 1, .1, 100);
     createEnvironment(R, scene);
 
     scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x4a5766, HEMI)); // brighter ground tint lights vertical/side faces
@@ -148,8 +149,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pi
       });
       const gl = (m, h, k) => m.emissive.setHex(h).convertSRGBToLinear().multiplyScalar(k * .3);
       gl(mats.steel, 0x0e5a6e, glow.p); gl(mats.motor, 0x0e5a6e, glow.p); gl(mats.filter, 0x6b5530, glow.f); gl(mats.heat, 0x7a3510, glow.h); gl(mats.skim, 0x0e5a6e, glow.s);
-      const k = innerWidth / innerHeight < .8 ? 1.6 : 1; // pull the camera back on portrait screens
-      T.set(view.tx, view.ty, view.tz); V.set(view.px, view.py, view.pz).sub(T).multiplyScalar(k).add(T);
+      T.set(view.tx, view.ty, view.tz); V.set(view.px, view.py, view.pz);
       cam.position.copy(V); cam.lookAt(T); cam.updateMatrixWorld(); // before projecting labels, or they lag one frame
       const vw = innerWidth, vh = innerHeight;
       labels.forEach((l, i) => {

@@ -23,6 +23,7 @@ src/
   three/                            framework-free Three.js (no React inside)
     createEngine.js                 renderer, lights, on-demand loop, dynamic resolution, shader warm-up, component picking
     cameraController.js             centralized GSAP camera/cut transitions (cancel/replace, no overlap)
+    framing.js                      responsive camera framing (portrait overhead rotation, fit pullback)
     tier.js                         LOW-power detection (idle fps + texture filtering only; the scene is identical everywhere)
     textures.js, materials.js, environment.js, kit.js, pipes.js, mergeStatic.js
     equipment/
@@ -32,6 +33,7 @@ src/
 
 ## Where to change things
 - Scroll sections, camera angles, hold lengths, texts, labels, click hit boxes → `src/config/story.js`
+- Portrait/mobile camera framing and overhead rotation → `src/three/framing.js` (`resolveCamera`)
 - Move equipment → the matching file in `three/equipment/` (pump offset: `PUMP_DX` in `Pump.js`)
 - Deck furniture and plant positions → bottom of `three/equipment/Pool.js` (plant look and the stencil caps that fill the cut: `Plants.js`)
 - Pipe routes → `three/equipment/Pipework.js`; elbow / tee / socket shapes → `three/pipes.js` (long-radius bends, R = 1.5 × diameter; `tee` option = the point where one pipe joins another)
