@@ -6,6 +6,7 @@ import SceneCanvas from './components/SceneCanvas';
 import FallbackArt from './components/FallbackArt';
 import EquipmentLabels from './components/EquipmentLabels';
 import Journey from './components/Journey';
+import { SITE } from './config/site';
 
 export default function App() {
   const canvasRef = useRef(null);
@@ -19,6 +20,9 @@ export default function App() {
       <SceneCanvas ref={canvasRef} />
       <FallbackArt />
       <EquipmentLabels engine={engine} />
+      <a className="portfolio-link" href={SITE.portfolioUrl} target="_blank" rel="noopener noreferrer">
+        <span>{SITE.portfolioLabel}</span><b aria-hidden="true">↗</b>
+      </a>
       <Journey engine={engine} canvasRef={canvasRef} reducedMotion={reducedMotion || status === 'failed'} />
     </div>
   );
