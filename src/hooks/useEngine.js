@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createEngine } from '../three/createEngine';
-import { LABELS } from '../config/story';
+import { LABELS, PICK_BOXES } from '../config/story';
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('init timeout')), ms))]);
 
@@ -17,7 +17,7 @@ export function useEngine(canvasRef, reducedMotion) {
     let dead = false, eng = null;
     (async () => {
       try {
-        eng = createEngine(canvasRef.current, { reducedMotion, labelCount: LABELS.length });
+        eng = createEngine(canvasRef.current, { reducedMotion, labelCount: LABELS.length, pickBoxes: PICK_BOXES });
         await withTimeout(eng.init((value, text) => { if (!dead) setProgress({ value, text }); }), 20000);
         if (dead) return;
         setEngine(eng); setStatus('ready');

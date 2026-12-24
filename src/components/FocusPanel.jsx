@@ -1,6 +1,6 @@
 import { forwardRef } from 'react';
 
-/** Caption card for one scroll stop; GSAP fades it in and out */
+/** Caption card for one scroll section; GSAP fades it in and out as the active section changes */
 const FocusPanel = forwardRef(function FocusPanel({ title, text, hot }, ref) {
   return (
     <div className={`panel${hot ? ' hot' : ''}`} ref={ref}>

@@ -30,13 +30,19 @@ const HEMI = .5, SUN = 1.75;
  * merged meshes, frozen static matrices, pre-compiled shaders, Phong for matte surfaces, dynamic resolution that is
  * always full sharpness when the view is still.
  */
-export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } = {}) {
+export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pickBoxes = [] } = {}) {
   const RM = reducedMotion, t0 = performance.now();
   const CUT = new THREE.Plane(new THREE.Vector3(0, 0, -1), 4.2); // clips everything with z > constant
   const view = { px: 0, py: 13, pz: .5, tx: 0, ty: 0, tz: 0 };
   const glow = { p: 0, f: 0, h: 0, s: 0 };                       // pump / filter / heater / skimmer glow strength
-  const labelAlpha = Array.from({ length: labelCount }, () => 0);
+  const labelAlpha = {};
+  for (let i = 0; i < labelCount; i++) labelAlpha[i] = 0;
   const V = new THREE.Vector3(), T = new THREE.Vector3();
+  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitPoint = new THREE.Vector3();
+  const PICK = pickBoxes.map((p) => ({
+    id: p.id,
+    box: new THREE.Box3(new THREE.Vector3(...p.min), new THREE.Vector3(...p.max))
+  }));
 
   let R, scene, cam, mats, flows = [], caps = [], plantCaps = [], water, wpos, wbase, waterfall, labels = [];
   let ctx = null;
@@ -158,7 +164,7 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
   }
 
   function changed() {
-    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, glow.p, glow.f, glow.h, glow.s, ...labelAlpha];
+    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, glow.p, glow.f, glow.h, glow.s, ...Object.values(labelAlpha)];
     let d = a.length !== KS.length;
     for (let i = 0; !d && i < a.length; i++) if (a[i] !== KS[i]) d = true;
     if (d) { KS.length = 0; KS.push(...a); }
@@ -190,6 +196,19 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
   /* ---------- public API ---------- */
   function setLabels(items) { labels = items.map((l) => ({ ...l, o: -1 })); }
   function setVisible(v) { vis = v; syncRun(); }
+  /** Screen-space click/tap pick against the component hit boxes. Returns a component id or null. */
+  function pick(clientX, clientY) {
+    if (!ready || disposed || !cam || CUT.constant > 1.5) return null;
+    ndc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, cam);
+    let found = null, best = Infinity;
+    for (const p of PICK) {
+      if (!raycaster.ray.intersectBox(p.box, hitPoint)) continue;
+      const d = hitPoint.distanceToSquared(raycaster.ray.origin);
+      if (d < best) { best = d; found = p.id; }
+    }
+    return found;
+  }
   function showStaticView(c) { // reduced motion: final cutaway view, drawn once
     Object.assign(view, { px: c[0], py: c[1], pz: c[2], tx: c[3], ty: c[4], tz: c[5] });
     CUT.constant = .9; render(0, true);
@@ -205,5 +224,5 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0 } =
     if (R) R.dispose(); // the context itself is kept so React StrictMode can re-create the engine on the same canvas
   }
 
-  return { init, view, cut: CUT, glow, labelAlpha, setLabels, setVisible, showStaticView, resize, dispose };
+  return { init, view, cut: CUT, glow, labelAlpha, setLabels, setVisible, pick, showStaticView, resize, dispose };
 }

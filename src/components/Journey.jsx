@@ -1,23 +1,68 @@
-import { useRef } from 'react';
-import { FOCUS, storyLength } from '../config/story';
+import { useCallback, useRef } from 'react';
+import { SECTIONS, SECTION_INDEX_BY_COMPONENT } from '../config/story';
 import { useScrollStory } from '../hooks/useScrollStory';
+import { useComponentInteraction } from '../hooks/useComponentInteraction';
 import FocusPanel from './FocusPanel';
 
-/** The tall scroll area: sticky stage with one caption panel per stop, plus the scroll cue. */
-export default function Journey({ engine, reducedMotion }) {
-  const journeyRef = useRef(null), cueRef = useRef(null), panelRefs = useRef([]);
-  useScrollStory({ engine, journeyRef, cueRef, panelRefs, reducedMotion });
+/** Tall sticky scroll story: one sticky stage + caption per section, plus a synchronized section nav. */
+export default function Journey({ engine, canvasRef, reducedMotion }) {
+  const journeyRef = useRef(null), cueRef = useRef(null);
+  const sectionRefs = useRef([]), panelRefs = useRef([]);
+  const { activeIndex, activeComponent, navigateTo } = useScrollStory({
+    engine, journeyRef, cueRef, sectionRefs, panelRefs, reducedMotion
+  });
+
+  const handleSceneSelect = useCallback((componentId) => {
+    const idx = SECTION_INDEX_BY_COMPONENT[componentId];
+    if (idx !== undefined) navigateTo(idx, { source: 'scene' });
+  }, [navigateTo]);
+
+  useComponentInteraction({
+    engine, canvasRef, onSelect: handleSceneSelect, enabled: !reducedMotion && !!engine
+  });
+
   return (
     <main id="top">
-      <div id="journey" ref={journeyRef}>
+      <div id="journey" ref={journeyRef} data-active-component={activeComponent || ''}>
         <div className="scroll cue" ref={cueRef}>اسکرول کنید<b /></div>
-        <section id="story" aria-label="مسیر آب از استخر تا اتاق تجهیزات" style={reducedMotion ? undefined : { height: `${(storyLength() + 1) * 100}vh` }}>
-          <div className="stage">
-            {FOCUS.map((f, i) => (
-              <FocusPanel key={f.name} title={f.title} text={f.text} hot={f.cls === 'hot'} ref={(el) => { panelRefs.current[i] = el; }} />
-            ))}
-          </div>
-        </section>
+        <div id="story" aria-label="مسیر آب از استخر تا اتاق تجهیزات">
+          {SECTIONS.map((s, i) => (
+            <section
+              key={s.id}
+              id={`section-${s.id}`}
+              ref={(el) => { sectionRefs.current[i] = el; }}
+              className={`story-section story-section--${s.kind}${i === activeIndex ? ' is-active' : ''}`}
+              data-section={s.id}
+              aria-current={i === activeIndex ? 'step' : undefined}
+              style={reducedMotion ? undefined : { marginBottom: `${s.hold}vh` }}
+            >
+              <div className="stage">
+                {s.title && (
+                  <FocusPanel
+                    title={s.title}
+                    text={s.text}
+                    hot={s.hot}
+                    ref={(el) => { panelRefs.current[i] = el; }}
+                  />
+                )}
+              </div>
+            </section>
+          ))}
+        </div>
+        <nav className="story-nav" aria-label="بخش‌های مسیر">
+          {SECTIONS.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`nav-btn${i === activeIndex ? ' is-active' : ''}${s.hot ? ' is-hot' : ''}`}
+              aria-current={i === activeIndex ? 'step' : undefined}
+              onClick={() => navigateTo(i, { source: 'nav' })}
+            >
+              <i aria-hidden="true" />
+              <span>{s.navLabel}</span>
+            </button>
+          ))}
+        </nav>
       </div>
     </main>
   );

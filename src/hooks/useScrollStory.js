@@ -1,75 +1,319 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { CAM, FOCUS, FOCUS_MOVE, FOCUS_HOLD, viewOf } from '../config/story';
+import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
+import { CAM, SECTIONS } from '../config/story';
+import { createCameraController } from '../three/cameraController';
 
-gsap.registerPlugin(ScrollTrigger);
+gsap.registerPlugin(ScrollTrigger, ScrollToPlugin);
 ScrollTrigger.config({ ignoreMobileResize: true }); // mobile URL bar must not trigger refreshes
 
-/** Magnet radius around each stop, in screens (1 timeline unit = 1 screen of scroll). Raise for a stickier feel. */
-const STICK = .45;
+const CAMERA_DURATION = 1.05;
+const CAMERA_EASE = 'power3.inOut';
 
-const to = (k) => ({ px: k[0], py: k[1], pz: k[2], tx: k[3], ty: k[4], tz: k[5], ease: 'power2.inOut' });
+/** Snap magnet radius around a section rest position, as a fraction of the viewport height. */
+const SNAP_RADIUS = .4;
+/** Small moves in a direction away from a rest position let the user scroll freely instead of snapping back. */
+const SNAP_ESCAPE = 14;
+const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ']);
+
+const scrollY = () => window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+const viewportHeight = () => window.innerHeight || document.documentElement.clientHeight || 1;
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+/** Document-space top of a non-sticky element (sticky elements report their stuck offsetTop). */
+const docTop = (el) => el.getBoundingClientRect().top + scrollY();
 
 /**
- * Scroll-driven story: top view -> angled -> ground slice -> one stop per FOCUS entry.
- * Tweens the engine's plain objects (view, cut, labelAlpha, glow); the engine renders only what changed.
+ * Scroll-driven story and navigation state.
+ * Sticky sections are laid out as overlapping sticky panels; one ScrollTrigger tracks which
+ * section owns the viewport. Scroll changes, nav clicks and 3D component picks all call the same
+ * activate()/camera-controller path so active component, active section, panel, labels and camera
+ * can never diverge.
  */
-export function useScrollStory({ engine, journeyRef, cueRef, panelRefs, reducedMotion }) {
+export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelRefs, reducedMotion }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const navRef = useRef({ navigate: null });
+  const navigateTo = useCallback((index, opts = {}) => {
+    if (navRef.current.navigate) navRef.current.navigate(index, opts);
+  }, []);
+
   useEffect(() => {
     if (!engine) return;
-    if (reducedMotion) { engine.showStaticView(CAM.room); return; }
+    if (reducedMotion) {
+      engine.showStaticView(CAM.room);
+      navRef.current.navigate = null;
+      return;
+    }
 
-    const { view: C, cut: CUT, labelAlpha: LB, glow: HL } = engine;
-    const ctx = gsap.context(() => {
-      const stops = []; // timeline times where each component is fully framed
-      const tl = gsap.timeline({
-        defaults: { ease: 'none' },
-        scrollTrigger: {
-          trigger: journeyRef.current, start: 'top top', end: 'bottom bottom', scrub: 1, invalidateOnRefresh: true,
-          // sticky stops: when scrolling ends near a component, ease into the spot where it is fully framed
-          snap: {
-            snapTo: (p) => {
-              const D = tl.duration(), t = p * D;
-              let best = -1, bd = Infinity;
-              for (const s of stops) { const d = Math.abs(t - s); if (d < bd) { bd = d; best = s; } }
-              return best >= 0 && bd < STICK ? best / D : p;
-            },
-            delay: .12, duration: { min: .25, max: .7 }, ease: 'power2.inOut'
-          }
+    const controller = createCameraController(engine);
+    const { cut, glow, labelAlpha } = engine;
+    const sections = sectionRefs.current;
+    const panels = panelRefs.current;
+
+    const state = {
+      active: -1,
+      geometry: null,
+      programmatic: false,
+      programmaticTween: null,
+    };
+    let trigger = null;
+    let disposed = false;
+
+    /* ---------- section geometry & snapping ---------- */
+    const measure = () => {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - viewportHeight());
+      // Sections are sticky, so their own offsetTop/rect changes while stuck. Derive flow positions
+      // from the non-sticky story container plus each section's stable height and bottom margin.
+      const parent = sections[0] ? sections[0].parentElement : null;
+      let cursor = parent ? docTop(parent) : 0;
+      const starts = [], rests = [];
+      sections.forEach((el, i) => {
+        starts[i] = cursor;
+        const height = el ? el.offsetHeight : viewportHeight();
+        const holdPx = el ? (parseFloat(getComputedStyle(el).marginBottom) || 0) : 0;
+        // Intro rests at the top (initial view); later sections rest in the middle of their hold.
+        rests[i] = SECTIONS[i] && SECTIONS[i].id === 'intro' ? cursor : cursor + holdPx * .5;
+        cursor += height + holdPx;
+      });
+      return { maxScroll, starts, rests };
+    };
+
+    const sectionIndexAt = (y) => {
+      const g = state.geometry;
+      if (!g) return 0;
+      let idx = 0;
+      for (let i = 0; i < g.starts.length; i++) {
+        if (y + 1 >= g.starts[i]) idx = i; else break;
+      }
+      return idx;
+    };
+
+    /* ---------- visuals (panels, nav cue, glow, labels) ---------- */
+    const applyVisuals = (index, instant) => {
+      const section = SECTIONS[index];
+      panels.forEach((panel, j) => {
+        if (!panel) return;
+        gsap.killTweensOf(panel);
+        const on = j === index;
+        if (instant) {
+          gsap.set(panel, { autoAlpha: on ? 1 : 0, y: on ? 0 : 16 });
+        } else if (on) {
+          gsap.to(panel, { autoAlpha: 1, y: 0, duration: .35, ease: 'power2.out', overwrite: 'auto' });
+        } else {
+          gsap.to(panel, { autoAlpha: 0, y: -10, duration: .2, ease: 'power2.out', overwrite: 'auto' });
         }
       });
-      tl.to(cueRef.current, { autoAlpha: 0, duration: .25 }, 0)
-        .to(C, { ...to(CAM.angled), duration: 1 }, 0)
-        .to(CUT, { constant: .9, duration: 1.4, ease: 'power1.inOut' }, 1)  // the slice
-        .to(C, { ...to(CAM.flow), duration: 2 }, 1);
 
-      let at = 3;
-      FOCUS.forEach((f, i) => {
-        const mv = f.move ?? FOCUS_MOVE, hd = f.hold ?? FOCUS_HOLD, e = at + mv, out = e + hd, last = i === FOCUS.length - 1;
-        const panel = panelRefs.current[i];
-        stops.push(e + hd * .4);
-        tl.to(C, { ...to(viewOf(f)), duration: mv, ease: 'power3.inOut' }, at);
-        // the camera stays completely still while holding, so the labels stay fixed on their components
-        gsap.set(panel, { autoAlpha: 0, y: 16 });
-        tl.to(panel, { autoAlpha: 1, y: 0, duration: .25, ease: 'power2.out' }, e - .15);
-        if (!last) tl.to(panel, { autoAlpha: 0, y: -10, duration: .2 }, out - .1);
-        (f.lab || []).forEach((j) => {
-          tl.to(LB, { [j]: 1, duration: .25 }, e - .05);
-          if (!last) tl.to(LB, { [j]: 0, duration: .2 }, out - .2);
+      if (cueRef.current) {
+        gsap.killTweensOf(cueRef.current);
+        const show = index === 0;
+        if (instant) gsap.set(cueRef.current, { autoAlpha: show ? 1 : 0 });
+        else gsap.to(cueRef.current, { autoAlpha: show ? 1 : 0, duration: .25, ease: 'power2.out', overwrite: 'auto' });
+      }
+
+      const glowTo = { p: 0, f: 0, h: 0, s: 0 };
+      if (section.glow) glowTo[section.glow] = 1;
+      const labelsTo = {};
+      const wanted = section.labels || [];
+      Object.keys(labelAlpha).forEach((k) => { labelsTo[k] = wanted.includes(Number(k)) ? 1 : 0; });
+
+      gsap.killTweensOf(glow);
+      gsap.killTweensOf(labelAlpha);
+      if (instant) {
+        gsap.set(glow, glowTo);
+        gsap.set(labelAlpha, labelsTo);
+      } else {
+        gsap.to(glow, { ...glowTo, duration: .45, ease: 'power2.out', overwrite: 'auto' });
+        gsap.to(labelAlpha, { ...labelsTo, duration: .35, ease: 'power2.out', overwrite: 'auto' });
+      }
+    };
+
+    /* ---------- single navigation state ---------- */
+    const activate = (index, { instant = false, source = 'scroll' } = {}) => {
+      const section = SECTIONS[index];
+      if (!section) return;
+      const changed = state.active !== index;
+      state.active = index;
+      setActiveIndex(index);
+
+      if (instant) {
+        controller.setImmediate(section.camera, { cutTo: section.cut });
+      } else {
+        controller.goTo(section.camera, {
+          cutTo: section.cut, duration: CAMERA_DURATION, ease: CAMERA_EASE, source
         });
-        if (f.hl) {
-          tl.to(HL, { [f.hl]: 1, duration: .4 }, e - .1);
-          if (!last) tl.to(HL, { [f.hl]: 0, duration: .3 }, out - .1);
+      }
+      if (changed || instant) applyVisuals(index, instant);
+    };
+
+    const syncActiveFromScroll = ({ instant = false, source = 'scroll' } = {}) => {
+      const idx = sectionIndexAt(scrollY());
+      if (idx !== state.active || instant) activate(idx, { instant, source });
+    };
+
+    const cancelProgrammatic = () => {
+      const tw = state.programmaticTween;
+      state.programmaticTween = null;
+      state.programmatic = false;
+      if (tw) tw.kill();
+    };
+
+    const startProgrammaticScroll = (index) => {
+      const g = state.geometry;
+      if (!g) return;
+      cancelProgrammatic();
+      const targetY = Math.max(0, Math.min(g.maxScroll, Math.round(g.rests[index] || 0)));
+      const startY = scrollY();
+      if (Math.abs(targetY - startY) < 2) return;
+      const dist = Math.abs(targetY - startY);
+      const duration = gsap.utils.clamp(.55, 1.25, .45 + dist / (viewportHeight() * 3.2));
+      state.programmatic = true;
+      let tw = null;
+      tw = gsap.to(window, {
+        scrollTo: { y: targetY, autoKill: false },
+        duration, ease: 'power2.inOut', overwrite: true,
+        onComplete: () => {
+          if (state.programmaticTween !== tw) return;
+          state.programmaticTween = null;
+          state.programmatic = false;
+          syncActiveFromScroll({ source: 'sync' });
         }
-        at = out;
       });
-      tl.to({}, { duration: .001 }, at - .001);
-    }, journeyRef);
+      state.programmaticTween = tw;
+    };
+
+    const navigate = (index, { source = 'nav' } = {}) => {
+      if (disposed) return;
+      const i = Math.max(0, Math.min(SECTIONS.length - 1, Math.round(index)));
+      if (!SECTIONS[i]) return;
+      cancelProgrammatic();
+      activate(i, { source });
+      if (state.geometry) startProgrammaticScroll(i);
+    };
+
+    /* ---------- user input interrupts a click-driven scroll ---------- */
+    const onUserInput = (e) => {
+      if (!state.programmatic) return;
+      if (e && e.type === 'keydown' && !SCROLL_KEYS.has(e.key)) return;
+      cancelProgrammatic();
+      // Put the state back in sync with wherever the interrupted scroll currently is.
+      syncActiveFromScroll({ source: 'input' });
+    };
+
+    /* ---------- resize / layout refresh ---------- */
+    const handleLayoutChange = () => {
+      if (disposed) return;
+      state.geometry = measure();
+      if (state.programmatic) {
+        // Keep the selected section and re-target the scroll animation to its new rest position.
+        const target = state.active;
+        cancelProgrammatic();
+        startProgrammaticScroll(target);
+      } else {
+        syncActiveFromScroll({ source: 'refresh' });
+      }
+    };
+    let resizeTimer = 0;
+    const onResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = 0;
+        handleLayoutChange();
+      }, 100);
+    };
+
+    /* ---------- setup ---------- */
+    state.geometry = measure();
+    for (const panel of panels) if (panel) gsap.set(panel, { autoAlpha: 0, y: 16 });
+    const initialIndex = sectionIndexAt(scrollY());
+    activate(initialIndex, { instant: true, source: 'init' });
+
+    trigger = ScrollTrigger.create({
+      trigger: journeyRef.current,
+      start: 'top top',
+      end: 'bottom bottom',
+      invalidateOnRefresh: true,
+      onUpdate: (self) => {
+        if (state.programmatic) return;
+        const idx = sectionIndexAt(self.scroll());
+        if (idx !== state.active) activate(idx, { source: 'scroll' });
+      },
+      onRefresh: () => {
+        handleLayoutChange();
+      },
+      snap: {
+        inertia: false,
+        delay: .16,
+        duration: { min: .25, max: .65 },
+        ease: 'power2.inOut',
+        snapTo: (p, self) => {
+          const g = state.geometry;
+          if (!g || state.programmatic || !self) return p;
+          const span = self.end - self.start;
+          if (span <= 0) return p;
+          const y = self.start + p * span;
+          const dir = self.direction || 0;
+          const radius = SNAP_RADIUS * viewportHeight();
+          const { rests } = g;
+
+          let best = -1, bd = Infinity;
+          for (let i = 0; i < rests.length; i++) {
+            const d = Math.abs(y - rests[i]);
+            if (d < bd) { bd = d; best = i; }
+          }
+          if (best < 0 || bd > radius) return p;
+
+          // Moving away from a rest: don't pull back to it; only snap to a rest ahead in the scroll direction.
+          if (dir && (rests[best] - y) * dir < -SNAP_ESCAPE) {
+            let ahead = -1, ad = Infinity;
+            for (let i = 0; i < rests.length; i++) {
+              const along = (rests[i] - y) * dir;
+              const d = Math.abs(rests[i] - y);
+              if (along >= -SNAP_ESCAPE && along <= radius && d < ad) { ahead = i; ad = d; }
+            }
+            if (ahead < 0) return p;
+            best = ahead;
+          }
+          return clamp01((rests[best] - self.start) / span);
+        }
+      }
+    });
+
+    window.addEventListener('wheel', onUserInput, { passive: true });
+    window.addEventListener('touchstart', onUserInput, { passive: true });
+    window.addEventListener('keydown', onUserInput);
+    window.addEventListener('resize', onResize);
+    navRef.current.navigate = navigate;
 
     // pause rendering once the story scrolls out of view
     const io = new IntersectionObserver((e) => engine.setVisible(e[0].isIntersecting), { rootMargin: '100px' });
-    io.observe(journeyRef.current);
-    return () => { io.disconnect(); ctx.revert(); };
-  }, [engine, reducedMotion, journeyRef, cueRef, panelRefs]);
+    if (journeyRef.current) io.observe(journeyRef.current);
+
+    return () => {
+      disposed = true;
+      navRef.current.navigate = null;
+      window.removeEventListener('wheel', onUserInput);
+      window.removeEventListener('touchstart', onUserInput);
+      window.removeEventListener('keydown', onUserInput);
+      window.removeEventListener('resize', onResize);
+      clearTimeout(resizeTimer);
+      io.disconnect();
+      cancelProgrammatic();
+      if (trigger) { trigger.kill(); trigger = null; }
+      controller.dispose();
+      for (const panel of panels) if (panel) gsap.killTweensOf(panel);
+      if (cueRef.current) gsap.killTweensOf(cueRef.current);
+      gsap.killTweensOf(glow);
+      gsap.killTweensOf(labelAlpha);
+    };
+  }, [engine, reducedMotion, journeyRef, cueRef, sectionRefs, panelRefs]);
+
+  const activeSection = SECTIONS[activeIndex] || SECTIONS[0];
+  return {
+    activeIndex,
+    activeSection,
+    activeComponent: activeSection ? activeSection.component : null,
+    navigateTo
+  };
 }

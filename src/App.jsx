@@ -19,7 +19,7 @@ export default function App() {
       <SceneCanvas ref={canvasRef} />
       <FallbackArt />
       <EquipmentLabels engine={engine} />
-      <Journey engine={engine} reducedMotion={reducedMotion || status === 'failed'} />
+      <Journey engine={engine} canvasRef={canvasRef} reducedMotion={reducedMotion || status === 'failed'} />
     </div>
   );
 }

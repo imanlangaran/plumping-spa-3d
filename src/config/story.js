@@ -1,4 +1,4 @@
-/* Camera keyframes, scroll stops and equipment labels. Edit here; the timeline and page length follow automatically.
+/* Camera keyframes, scroll sections and equipment labels. Edit here; page length, nav and timeline follow automatically.
    FOCUS entry: target [x,y,z], dist, el/az (degrees), move/hold (scroll length in screens),
    hl = glowing part (p pump / f filter / h heater / s skimmer), lab = indexes into LABELS, cls:'hot' = orange accent. */
 export const CAM = {
@@ -9,11 +9,11 @@ export const CAM = {
 };
 
 export const FOCUS = [
-  { name: 'skimmer', target: [-3.15, -.35, .9], dist: 3.6, el: 14, az: -12, hl: 's', lab: [3], title: 'اسکیمر', text: 'آبِ سطح استخر همراه با برگ و آلودگی‌های شناور وارد اسکیمر می‌شود و از لوله به سمت پمپ می‌رود.' },
-  { name: 'pump and motor', target: [-3.15, -4.2, 0], dist: 6, el: 22, az: 16, hl: 'p', lab: [0], title: 'پمپ و موتور', text: 'پمپ، آب را از اسکیمر و کف‌کش می‌گیرد و با فشار پایدار به سمت تصفیه و گرمایش می‌فرستد.' },
-  { name: 'sand filter', target: [-.6, -3.9, 0], dist: 6.5, el: 22, az: 0, hl: 'f', lab: [1], title: 'فیلتر شنی', text: 'ذرات و آلودگی‌ها در بستر شن گرفته می‌شوند تا آب پیش از گرمایش کاملاً زلال شود.' },
-  { name: 'heating unit', target: [2.8, -4, 0], dist: 6.5, el: 22, az: -16, hl: 'h', lab: [2], cls: 'hot', title: 'واحد گرمایش', text: 'آب تصفیه‌شده به دمای دلخواه می‌رسد و از مسیر نارنجی گرم به استخر برمی‌گردد.' },
-  { name: 'overview', target: [0, -3.4, 0], dist: 15, el: 16, az: 0, lab: [3, 0, 1, 2], move: 1.1, hold: .5, title: 'چرخهٔ کامل آب', text: 'آب از استخر خارج می‌شود، پمپ، فیلتر و گرمایش را طی می‌کند و گرم به استخر بازمی‌گردد.' }
+  { id: 'skimmer', name: 'skimmer', target: [-3.15, -.35, .9], dist: 3.6, el: 14, az: -12, hl: 's', lab: [3], title: 'اسکیمر', text: 'آبِ سطح استخر همراه با برگ و آلودگی‌های شناور وارد اسکیمر می‌شود و از لوله به سمت پمپ می‌رود.' },
+  { id: 'pump', name: 'pump and motor', target: [-3.15, -4.2, 0], dist: 6, el: 22, az: 16, hl: 'p', lab: [0], title: 'پمپ و موتور', text: 'پمپ، آب را از اسکیمر و کف‌کش می‌گیرد و با فشار پایدار به سمت تصفیه و گرمایش می‌فرستد.' },
+  { id: 'filter', name: 'sand filter', target: [-.6, -3.9, 0], dist: 6.5, el: 22, az: 0, hl: 'f', lab: [1], title: 'فیلتر شنی', text: 'ذرات و آلودگی‌ها در بستر شن گرفته می‌شوند تا آب پیش از گرمایش کاملاً زلال شود.' },
+  { id: 'heater', name: 'heating unit', target: [2.8, -4, 0], dist: 6.5, el: 22, az: -16, hl: 'h', lab: [2], cls: 'hot', title: 'واحد گرمایش', text: 'آب تصفیه‌شده به دمای دلخواه می‌رسد و از مسیر نارنجی گرم به استخر برمی‌گردد.' },
+  { id: 'overview', name: 'overview', target: [0, -3.4, 0], dist: 15, el: 16, az: 0, lab: [3, 0, 1, 2], move: 1.1, hold: .5, title: 'چرخهٔ کامل آب', text: 'آب از استخر خارج می‌شود، پمپ، فیلتر و گرمایش را طی می‌کند و گرم به استخر بازمی‌گردد.' }
 ];
 
 /* [text, x, y, z, className] */
@@ -22,6 +22,14 @@ export const LABELS = [
   ['فیلتر شنی', -.6, -2.25, 0, ''],
   ['واحد گرمایش', 2.3, -2.95, 0, 'o'],
   ['اسکیمر', -3.18, .1, .95, '']
+];
+
+/* Clickable 3D hit boxes per component (world space) used by the engine's ray picker. */
+export const PICK_BOXES = [
+  { id: 'skimmer', min: [-3.55, -.72, .45], max: [-2.82, .18, 1.15] },
+  { id: 'pump', min: [-4.45, -4.86, -.62], max: [-2.32, -3.64, .62] },
+  { id: 'filter', min: [-1.38, -4.86, -.78], max: [.18, -2.45, .78] },
+  { id: 'heater', min: [1.62, -4.86, -.82], max: [3.98, -2.98, .85] }
 ];
 
 export const FOCUS_MOVE = .9;
@@ -33,6 +41,41 @@ export const viewOf = (f) => {
   return [x + Math.sin(a) * Math.cos(e) * d, y + Math.sin(e) * d, z + Math.cos(a) * Math.cos(e) * d, x, y, z];
 };
 
-/** Total scroll length in screens (3 for the opening moves + every stop) */
+const sectionOfFocus = (f, hold = 60) => ({
+  id: f.id, kind: 'component', component: f.id,
+  camera: viewOf(f), cut: .9, hold,
+  title: f.title, text: f.text, hot: f.cls === 'hot', navLabel: f.id === 'pump' ? 'پمپ' : f.id === 'filter' ? 'فیلتر' : f.id === 'heater' ? 'گرمایش' : f.title,
+  labels: f.lab || [], glow: f.hl || null
+});
+
+/**
+ * Sticky scroll story. Each section owns one camera target, content panel and scroll hold.
+ * hold = extra scroll length in vh after the sticky stage arrives (the stage stays pinned while holding).
+ */
+export const SECTIONS = [
+  {
+    id: 'intro', kind: 'intro', component: null,
+    camera: CAM.top, cut: 4.2, hold: 50, navLabel: 'شروع',
+    labels: [], glow: null
+  },
+  {
+    id: 'overview', kind: 'overview', component: 'overview',
+    camera: CAM.angled, cut: .9, hold: 60, navLabel: 'نمای کلی',
+    title: 'نمای کلی سیستم', text: 'استخر، اتاق تجهیزات و مسیر گردش آب در یک نگاه؛ از اسکیمر تا پمپ، فیلتر شنی و واحد گرمایش.',
+    labels: [], glow: null
+  },
+  ...FOCUS.slice(0, 4).map((f) => sectionOfFocus(f, 60)),
+  {
+    id: 'ending', kind: 'ending', component: 'overview',
+    camera: viewOf(FOCUS[4]), cut: .9, hold: 70, navLabel: 'چرخهٔ کامل',
+    title: FOCUS[4].title, text: FOCUS[4].text, hot: false,
+    labels: FOCUS[4].lab, glow: null
+  }
+];
+
+/** Component id (also section id) -> section index, used by 3D picking and nav. */
+export const SECTION_INDEX_BY_COMPONENT = Object.fromEntries(SECTIONS.map((s, i) => [s.id, i]));
+
+/** Total scroll length in screens; kept for reference/tests. */
 export const storyLength = () =>
-  3 + FOCUS.reduce((a, f) => a + (f.move ?? FOCUS_MOVE) + (f.hold ?? FOCUS_HOLD), 0);
+  SECTIONS.reduce((a, s) => a + 1 + s.hold / 100, 0);
