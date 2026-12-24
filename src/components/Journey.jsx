@@ -1,6 +1,5 @@
 import { useCallback, useRef } from 'react';
 import { SECTIONS, SECTION_INDEX_BY_COMPONENT } from '../config/story';
-import { SITE } from '../config/site';
 import { useScrollStory } from '../hooks/useScrollStory';
 import { useComponentInteraction } from '../hooks/useComponentInteraction';
 import FocusPanel from './FocusPanel';
@@ -44,16 +43,7 @@ export default function Journey({ engine, canvasRef, reducedMotion }) {
                     text={s.text}
                     hot={s.hot}
                     ref={(el) => { panelRefs.current[i] = el; }}
-                  >
-                    {s.id === 'ending' && (
-                      <p className="panel-credit">
-                        طراحی و توسعه:{' '}
-                        <a href={SITE.portfolioUrl} target="_blank" rel="noopener noreferrer">
-                          {SITE.portfolioLabel} ↗
-                        </a>
-                      </p>
-                    )}
-                  </FocusPanel>
+                  />
                 )}
               </div>
             </section>
