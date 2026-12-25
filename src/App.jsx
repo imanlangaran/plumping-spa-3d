@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import logoUrl from './assets/logo.svg';
 import { useEngine } from './hooks/useEngine';
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion';
 import Loader from './components/Loader';
@@ -20,6 +21,10 @@ export default function App() {
       <FallbackArt />
       <EquipmentLabels engine={engine} />
       <Journey engine={engine} canvasRef={canvasRef} reducedMotion={reducedMotion || status === 'failed'} />
+      <footer className="site-footer">
+        <span>ساخته‌شده توسط</span>{' '}
+        <a href="https://imanlangaran.github.io/" target="_blank" rel="noopener"><img className="credit-logo" src={logoUrl} alt="" aria-hidden="true" width="24" height="24" />ایمان لنگران طرقبه</a>
+      </footer>
     </div>
   );
 }

@@ -19,18 +19,31 @@ h3{line-height:1.4;margin:0 0 .6em}
 
 /* scroll story: every section is a sticky viewport-sized stage; holds are its bottom margins.
    Stages are pointer-transparent so the fixed WebGL canvas underneath receives clicks and touches. */
-#journey,#story,.story-section,.stage{pointer-events:none}
+#journey,#story,.story-section,.story-pin,.stage{pointer-events:none}
 #journey{position:relative;z-index:1}
 #story{position:relative;display:flow-root}
 .scroll{position:absolute;bottom:22px;inset-inline:0;text-align:center;color:var(--mute);font-size:.9rem}
 .scroll b{display:block;width:2px;height:34px;margin:6px auto 0;background:linear-gradient(var(--cy),transparent)}
 .cue{position:fixed;z-index:3}
-.story-section{position:sticky;top:0;height:100vh;height:100svh}
+.story-section{position:relative;height:calc(100vh + var(--hold,0px));height:calc(100svh + var(--hold,0px))}
+.story-pin{position:sticky;top:0;height:100vh;height:100svh}
 .stage{position:relative;height:100%;display:flex;align-items:flex-end;padding-bottom:6vh}
 .panel{position:absolute;bottom:6vh;inset-inline-start:max(20px,calc((100vw - 1120px)/2));width:min(440px,100% - 40px);padding:22px 24px;background:rgba(7,18,31,.94);border:1px solid var(--line);border-radius:8px;visibility:hidden;opacity:0;pointer-events:auto}
 .panel p{margin:0}
 .panel h3{color:var(--cy);margin-bottom:.3em}
 .panel.hot h3{color:var(--or)}
+.panel-credit{display:flex;align-items:center;flex-wrap:wrap;gap:.3em;margin:.9em 0 0;padding-top:.8em;border-top:1px solid var(--line);font-size:.88rem;color:var(--mute)}
+.panel-credit a,.site-footer a{display:inline-flex;align-items:center;gap:.35em}
+.panel-credit a{color:var(--cy);font-weight:600;text-decoration:none}
+.panel-credit a:hover{text-decoration:underline}
+.panel-credit a:focus-visible{outline:2px solid var(--cy);outline-offset:2px;border-radius:3px}
+.credit-logo{width:1.3em;height:1.3em;flex:0 0 auto;display:block}
+
+/* page footer credit */
+.site-footer{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.3em;background:var(--bg);border-top:1px solid var(--line);padding:28px 20px calc(24px + env(safe-area-inset-bottom,0px));text-align:center;color:var(--mute);font-size:.9rem;pointer-events:auto}
+.site-footer a{color:var(--cy);font-weight:600;text-decoration:none}
+.site-footer a:hover{text-decoration:underline}
+.site-footer a:focus-visible{outline:2px solid var(--cy);outline-offset:2px;border-radius:3px}
 
 /* synchronized section navigation */
 .story-nav{position:fixed;z-index:5;inset-inline-end:22px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:auto}
@@ -58,6 +71,7 @@ h3{line-height:1.4;margin:0 0 .6em}
 /* static layout (reduced motion or no WebGL): captions become a normal column */
 .static #story{height:auto;padding:60px 0;display:block}
 .static .story-section{position:static;height:auto!important;margin:0!important;pointer-events:auto}
+.static .story-pin{position:static;height:auto}
 .static .stage{position:static;height:auto;display:block;padding:0}
 .static .panel{position:static;visibility:visible!important;opacity:1!important;transform:none!important;margin:0 auto 16px;width:min(560px,100% - 40px)}
 .static .story-nav,.static #labels,.static .cue{display:none}
@@ -67,6 +81,7 @@ h3{line-height:1.4;margin:0 0 .6em}
   .nav-btn{flex:0 0 auto;font-size:.74rem;padding:6px 9px}
   .panel{padding:18px 18px;bottom:5vh;width:min(440px,100% - 28px);inset-inline-start:14px}
   .stage{padding-bottom:5vh}
+  .site-footer{padding:24px 14px calc(20px + env(safe-area-inset-bottom,0px));font-size:.82rem}
 }
 
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#ld{transition:none}}

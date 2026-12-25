@@ -34,17 +34,20 @@ export default function Journey({ engine, canvasRef, reducedMotion }) {
               className={`story-section story-section--${s.kind}${i === activeIndex ? ' is-active' : ''}`}
               data-section={s.id}
               aria-current={i === activeIndex ? 'step' : undefined}
-              style={reducedMotion ? undefined : { marginBottom: `${s.hold}vh` }}
+              style={reducedMotion ? undefined : { '--hold': `${s.hold}vh` }}
             >
-              <div className="stage">
-                {s.title && (
-                  <FocusPanel
-                    title={s.title}
-                    text={s.text}
-                    hot={s.hot}
-                    ref={(el) => { panelRefs.current[i] = el; }}
-                  />
-                )}
+              <div className="story-pin">
+                <div className="stage">
+                  {s.title && (
+                    <FocusPanel
+                      title={s.title}
+                      text={s.text}
+                      hot={s.hot}
+                      credit={s.credit}
+                      ref={(el) => { panelRefs.current[i] = el; }}
+                    />
+                  )}
+                </div>
               </div>
             </section>
           ))}

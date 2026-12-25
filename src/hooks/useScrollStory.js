@@ -65,18 +65,18 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
     /* ---------- section geometry & snapping ---------- */
     const measure = () => {
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - viewportHeight());
-      // Sections are sticky, so their own offsetTop/rect changes while stuck. Derive flow positions
-      // from the non-sticky story container plus each section's stable height and bottom margin.
+      // Each section is a tall flow wrapper containing a sticky viewport-sized pin. Derive flow
+      // positions from the non-sticky story container plus each section's stable wrapper height.
       const parent = sections[0] ? sections[0].parentElement : null;
       let cursor = parent ? docTop(parent) : 0;
       const starts = [], rests = [];
       sections.forEach((el, i) => {
         starts[i] = cursor;
         const height = el ? el.offsetHeight : viewportHeight();
-        const holdPx = el ? (parseFloat(getComputedStyle(el).marginBottom) || 0) : 0;
+        const holdPx = Math.max(0, height - viewportHeight());
         // Intro rests at the top (initial view); later sections rest in the middle of their hold.
         rests[i] = SECTIONS[i] && SECTIONS[i].id === 'intro' ? cursor : cursor + holdPx * .5;
-        cursor += height + holdPx;
+        cursor += height;
       });
       return { maxScroll, starts, rests };
     };

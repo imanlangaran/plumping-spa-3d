@@ -1,5 +1,7 @@
 # Pool heating – 3D scroll story (React + Three.js)
 
+Made by [Iman Langaran](https://imanlangaran.github.io/).
+
 ```bash
 npm install
 npm run dev      # http://localhost:5173
