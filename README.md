@@ -1,5 +1,7 @@
 # Pool heating – 3D scroll story (React + Three.js)
 
+[English](README.md) | [فارسی](README.fa.md)
+
 Made by [Iman Langaran](https://imanlangaran.github.io/).
 
 ```bash
