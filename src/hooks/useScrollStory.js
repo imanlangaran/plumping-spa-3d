@@ -26,6 +26,35 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 /** Document-space top of a non-sticky element (sticky elements report their stuck offsetTop). */
 const docTop = (el) => el.getBoundingClientRect().top + scrollY();
 
+const sectionIndexFromHash = () => {
+  try {
+    const raw = (window.location.hash || '').replace(/^#/, '').trim();
+    if (!raw) return -1;
+    const normalized = raw.startsWith('section-') ? raw.slice(8) : raw;
+    return SECTIONS.findIndex((s) => s.id === normalized || `section-${s.id}` === raw);
+  } catch {
+    return -1;
+  }
+};
+
+const syncHash = (section) => {
+  if (!section) return;
+  try {
+    const isIntro = section.id === 'intro';
+    const target = isIntro
+      ? window.location.pathname + window.location.search
+      : `#${section.id}`;
+    const current = isIntro
+      ? (window.location.hash ? window.location.pathname + window.location.search + window.location.hash : target)
+      : window.location.hash;
+    if (current !== target) {
+      window.history.replaceState(null, '', target);
+    }
+  } catch {
+    // Ignore restricted history environments.
+  }
+};
+
 /**
  * Scroll-driven story and navigation state.
  * Sticky sections are laid out as overlapping sticky panels; one ScrollTrigger tracks which
@@ -35,6 +64,7 @@ const docTop = (el) => el.getBoundingClientRect().top + scrollY();
  */
 export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelRefs, reducedMotion }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [lastSource, setLastSource] = useState('init');
   const navRef = useRef({ navigate: null });
   const navigateTo = useCallback((index, opts = {}) => {
     if (navRef.current.navigate) navRef.current.navigate(index, opts);
@@ -138,6 +168,7 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
       const changed = state.active !== index;
       state.active = index;
       setActiveIndex(index);
+      if (changed || source) setLastSource(source);
 
       // Resolve responsive framing before tweening so orientation never flips mid-transition.
       const camera = resolveCamera(section.camera, viewportAspect());
@@ -149,6 +180,7 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
         });
       }
       if (changed || instant) applyVisuals(index, instant);
+      if (changed && source !== 'init') syncHash(section);
     };
 
     const syncActiveFromScroll = ({ instant = false, source = 'scroll' } = {}) => {
@@ -182,6 +214,7 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
           state.programmaticTween = null;
           state.programmatic = false;
           syncActiveFromScroll({ source: 'sync' });
+          syncHash(SECTIONS[state.active]);
         }
       });
       state.programmaticTween = tw;
@@ -193,6 +226,7 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
       if (!SECTIONS[i]) return;
       cancelProgrammatic();
       activate(i, { source });
+      syncHash(SECTIONS[i]);
       if (state.geometry) startProgrammaticScroll(i);
     };
 
@@ -233,8 +267,14 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
     /* ---------- setup ---------- */
     state.geometry = measure();
     for (const panel of panels) if (panel) gsap.set(panel, { autoAlpha: 0, y: 16 });
-    const initialIndex = sectionIndexAt(scrollY());
-    activate(initialIndex, { instant: true, source: 'init' });
+    const hashIdx = sectionIndexFromHash();
+    const hasHash = hashIdx >= 0;
+    const initialIndex = hasHash ? hashIdx : sectionIndexAt(scrollY());
+    if (hasHash) {
+      const targetY = Math.max(0, Math.min(state.geometry.maxScroll, Math.round(state.geometry.rests[hashIdx] || 0)));
+      window.scrollTo(0, targetY);
+    }
+    activate(initialIndex, { instant: true, source: hasHash ? 'hash' : 'init' });
 
     trigger = ScrollTrigger.create({
       trigger: journeyRef.current,
@@ -321,6 +361,7 @@ export function useScrollStory({ engine, journeyRef, cueRef, sectionRefs, panelR
     activeIndex,
     activeSection,
     activeComponent: activeSection ? activeSection.component : null,
-    navigateTo
+    navigateTo,
+    lastSource
   };
 }

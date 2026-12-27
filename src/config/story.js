@@ -9,11 +9,11 @@ export const CAM = {
 };
 
 export const FOCUS = [
-  { id: 'skimmer', name: 'skimmer', target: [-3.15, -.35, .9], dist: 3.6, el: 14, az: -12, hl: 's', lab: [3], title: 'اسکیمر', text: 'آبِ سطح استخر همراه با برگ و آلودگی‌های شناور وارد اسکیمر می‌شود و از لوله به سمت پمپ می‌رود.' },
-  { id: 'pump', name: 'pump and motor', target: [-3.15, -4.2, 0], dist: 6, el: 22, az: 16, hl: 'p', lab: [0], title: 'پمپ و موتور', text: 'پمپ، آب را از اسکیمر و کف‌کش می‌گیرد و با فشار پایدار به سمت تصفیه و گرمایش می‌فرستد.' },
-  { id: 'filter', name: 'sand filter', target: [-.6, -3.9, 0], dist: 6.5, el: 22, az: 0, hl: 'f', lab: [1], title: 'فیلتر شنی', text: 'ذرات و آلودگی‌ها در بستر شن گرفته می‌شوند تا آب پیش از گرمایش کاملاً زلال شود.' },
-  { id: 'heater', name: 'heating unit', target: [2.8, -4, 0], dist: 6.5, el: 22, az: -16, hl: 'h', lab: [2], cls: 'hot', title: 'واحد گرمایش', text: 'آب تصفیه‌شده به دمای دلخواه می‌رسد و از مسیر نارنجی گرم به استخر برمی‌گردد.' },
-  { id: 'overview', name: 'overview', target: [0, -3.4, 0], dist: 15, el: 16, az: 0, lab: [3, 0, 1, 2], move: 1.1, hold: .5, credit: true, title: 'چرخهٔ کامل آب', text: 'آب از استخر خارج می‌شود، پمپ، فیلتر و گرمایش را طی می‌کند و گرم به استخر بازمی‌گردد.' }
+  { id: 'skimmer', name: 'skimmer', navLabel: 'اسکیمر', target: [-3.15, -.35, .9], dist: 3.6, el: 14, az: -12, hl: 's', lab: [3], title: 'اسکیمر', text: 'آبِ سطح استخر همراه با برگ و آلودگی‌های شناور وارد اسکیمر می‌شود و از لوله به سمت پمپ می‌رود.' },
+  { id: 'pump', name: 'pump and motor', navLabel: 'پمپ', target: [-3.15, -4.2, 0], dist: 6, el: 22, az: 16, hl: 'p', lab: [0], title: 'پمپ و موتور', text: 'پمپ، آب را از اسکیمر و کف‌کش می‌گیرد و با فشار پایدار به سمت تصفیه و گرمایش می‌فرستد.' },
+  { id: 'filter', name: 'sand filter', navLabel: 'فیلتر', target: [-.6, -3.9, 0], dist: 6.5, el: 22, az: 0, hl: 'f', lab: [1], title: 'فیلتر شنی', text: 'ذرات و آلودگی‌ها در بستر شن گرفته می‌شوند تا آب پیش از گرمایش کاملاً زلال شود.' },
+  { id: 'heater', name: 'heating unit', navLabel: 'گرمایش', target: [2.8, -4, 0], dist: 6.5, el: 22, az: -16, hl: 'h', lab: [2], cls: 'hot', title: 'واحد گرمایش', text: 'آب تصفیه‌شده به دمای دلخواه می‌رسد و از مسیر نارنجی گرم به استخر برمی‌گردد.' },
+  { id: 'overview', name: 'overview', navLabel: 'چرخهٔ کامل', target: [0, -3.4, 0], dist: 15, el: 16, az: 0, lab: [3, 0, 1, 2], move: 1.1, hold: .5, credit: true, title: 'چرخهٔ کامل آب', text: 'آب از استخر خارج می‌شود، پمپ، فیلتر و گرمایش را طی می‌کند و گرم به استخر بازمی‌گردد.' }
 ];
 
 /* [text, x, y, z, className] */
@@ -44,7 +44,7 @@ export const viewOf = (f) => {
 const sectionOfFocus = (f, hold = 60) => ({
   id: f.id, kind: 'component', component: f.id,
   camera: viewOf(f), cut: .9, hold,
-  title: f.title, text: f.text, hot: f.cls === 'hot', credit: !!f.credit, navLabel: f.id === 'pump' ? 'پمپ' : f.id === 'filter' ? 'فیلتر' : f.id === 'heater' ? 'گرمایش' : f.title,
+  title: f.title, text: f.text, hot: f.cls === 'hot', credit: !!f.credit, navLabel: f.navLabel,
   labels: f.lab || [], glow: f.hl || null
 });
 
@@ -56,6 +56,8 @@ export const SECTIONS = [
   {
     id: 'intro', kind: 'intro', component: null,
     camera: CAM.top, cut: 4.2, hold: 50, navLabel: 'شروع',
+    heroTitle: 'چرخهٔ گرمایش استخر',
+    heroText: 'نمای تعاملی و سه‌بعدی از اسکیمر تا واحد گرمایش',
     labels: [], glow: null
   },
   {
@@ -67,7 +69,7 @@ export const SECTIONS = [
   ...FOCUS.slice(0, 4).map((f) => sectionOfFocus(f, 60)),
   {
     id: 'ending', kind: 'ending', component: 'overview',
-    camera: viewOf(FOCUS[4]), cut: .9, hold: 70, navLabel: 'چرخهٔ کامل',
+    camera: viewOf(FOCUS[4]), cut: .9, hold: 70, navLabel: FOCUS[4].navLabel,
     title: FOCUS[4].title, text: FOCUS[4].text, hot: false, credit: !!FOCUS[4].credit,
     labels: FOCUS[4].lab, glow: null
   }

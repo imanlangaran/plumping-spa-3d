@@ -4,9 +4,11 @@ import { useEffect, useRef } from 'react';
  * Handles pointer clicks and hover cursor on the WebGL canvas.
  * Taps only select when the pointer barely moved, so touch scrolling never triggers navigation.
  */
-export function useComponentInteraction({ engine, canvasRef, onSelect, enabled = true }) {
+export function useComponentInteraction({ engine, canvasRef, onSelect, onHover, enabled = true }) {
   const selectRef = useRef(onSelect);
+  const hoverRef = useRef(onHover);
   useEffect(() => { selectRef.current = onSelect; }, [onSelect]);
+  useEffect(() => { hoverRef.current = onHover; }, [onHover]);
 
   useEffect(() => {
     const canvas = canvasRef && canvasRef.current;
@@ -15,9 +17,22 @@ export function useComponentInteraction({ engine, canvasRef, onSelect, enabled =
     let down = null;
     let raf = 0;
     let hoverX = 0, hoverY = 0;
+    let lastHover = null;
+
+    const setHoverState = (id) => {
+      const next = id || null;
+      if (next === lastHover) return;
+      lastHover = next;
+      engine.setHover?.(next);
+      hoverRef.current?.(next);
+    };
 
     const onPointerDown = (e) => {
-      if (e.button !== undefined && e.button !== 0 && e.pointerType !== 'touch') return;
+      if (e.pointerType === 'touch') {
+        setHoverState(null);
+      } else if (e.button !== undefined && e.button !== 0) {
+        return;
+      }
       down = { x: e.clientX, y: e.clientY, id: e.pointerId };
     };
 
@@ -35,7 +50,9 @@ export function useComponentInteraction({ engine, canvasRef, onSelect, enabled =
     const runHoverPick = () => {
       raf = 0;
       if (!engine || !canvas.isConnected) return;
-      canvas.style.cursor = engine.pick(hoverX, hoverY) ? 'pointer' : '';
+      const id = engine.pick(hoverX, hoverY);
+      canvas.style.cursor = id ? 'pointer' : '';
+      setHoverState(id);
     };
 
     const onPointerMove = (e) => {
@@ -47,6 +64,7 @@ export function useComponentInteraction({ engine, canvasRef, onSelect, enabled =
     const onPointerLeave = () => {
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       canvas.style.cursor = '';
+      setHoverState(null);
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -58,6 +76,7 @@ export function useComponentInteraction({ engine, canvasRef, onSelect, enabled =
     return () => {
       if (raf) cancelAnimationFrame(raf);
       canvas.style.cursor = '';
+      setHoverState(null);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerCancel);
