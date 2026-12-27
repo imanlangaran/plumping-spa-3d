@@ -9,8 +9,8 @@ export default function EquipmentLabels({ engine }) {
     engine.setLabels(LABELS.map((l, i) => ({ el: els.current[i], pos: [l[1], l[2], l[3]] })));
   }, [engine]);
   return (
-    <div id="labels">
-      {LABELS.map((l, i) => <span key={l[0]} ref={(el) => { els.current[i] = el; }} className={l[4] || undefined}>{l[0]}</span>)}
+    <div id="labels" aria-hidden="true">
+      {LABELS.map((l, i) => <span key={`${l[0]}-${i}`} ref={(el) => { els.current[i] = el; }} className={l[4] || undefined}>{l[0]}</span>)}
     </div>
   );
 }

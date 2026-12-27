@@ -50,6 +50,8 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pi
   let PR = MAX_PR, run = false, vis = true, ready = false, disposed = false, raf = 0, rt = 0;
   let lt0 = -9, pv = 0, ft = 0, fn = 0;
   let slow = false, lastMove = 0, mv = 0; // dynamic resolution state (mv: consecutive moving frames)
+  let hoverId = null, lastLabelVW = 0, lastLabelVH = 0;
+  const activeLabels = [];
   const KS = [];
 
   /* ---------- setup ---------- */
@@ -148,23 +150,95 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pi
         for (const o of c.list) o.visible = on;
       });
       const gl = (m, h, k) => m.emissive.setHex(h).convertSRGBToLinear().multiplyScalar(k * .3);
-      gl(mats.steel, 0x0e5a6e, glow.p); gl(mats.motor, 0x0e5a6e, glow.p); gl(mats.filter, 0x6b5530, glow.f); gl(mats.heat, 0x7a3510, glow.h); gl(mats.skim, 0x0e5a6e, glow.s);
+      const gp = Math.max(glow.p, hoverId === 'pump' ? .45 : 0);
+      const gf = Math.max(glow.f, hoverId === 'filter' ? .45 : 0);
+      const gh = Math.max(glow.h, hoverId === 'heater' ? .45 : 0);
+      const gs = Math.max(glow.s, hoverId === 'skimmer' ? .45 : 0);
+      gl(mats.steel, 0x0e5a6e, gp); gl(mats.motor, 0x0e5a6e, gp); gl(mats.filter, 0x6b5530, gf); gl(mats.heat, 0x7a3510, gh); gl(mats.skim, 0x0e5a6e, gs);
       T.set(view.tx, view.ty, view.tz); V.set(view.px, view.py, view.pz);
       cam.position.copy(V); cam.lookAt(T); cam.updateMatrixWorld(); // before projecting labels, or they lag one frame
       const vw = innerWidth, vh = innerHeight;
-      labels.forEach((l, i) => {
+      const needMeasure = lastLabelVW !== vw || lastLabelVH !== vh || labels.some((l) => !l.w || !l.h);
+      if (needMeasure) {
+        for (let i = 0; i < labels.length; i++) {
+          const l = labels[i];
+          l.w = l.el.offsetWidth || 88;
+          l.h = l.el.offsetHeight || 28;
+        }
+        lastLabelVW = vw;
+        lastLabelVH = vh;
+      }
+      const isNarrow = vw <= 720;
+      const padX = 10;
+      const topMin = isNarrow ? 72 : 16;
+      const botMax = isNarrow ? Math.max(topMin + 40, vh - 275) : vh - 24;
+      activeLabels.length = 0;
+      for (let i = 0; i < labels.length; i++) {
+        const l = labels[i];
         const o = labelAlpha[i] || 0;
-        if (o < .01) { if (l.o !== 0) { l.el.style.opacity = 0; l.o = 0; } return; }
+        if (o < .01) {
+          if (l.o !== 0) { l.el.style.opacity = '0'; l.el.style.visibility = 'hidden'; l.o = 0; }
+          continue;
+        }
         V.set(...l.pos).project(cam);
-        l.el.style.transform = `translate(${Math.round((V.x + 1) / 2 * vw)}px,${Math.round((1 - V.y) / 2 * vh)}px) translate(-50%,-130%)`;
-        if (l.o !== o) { l.el.style.opacity = o; l.o = o; }
-      });
+        if (V.z < -1 || V.z > 1) {
+          if (l.o !== 0) { l.el.style.opacity = '0'; l.el.style.visibility = 'hidden'; l.o = 0; }
+          continue;
+        }
+        const halfW = l.w * .5;
+        const minX = padX + halfW, maxX = vw - padX - halfW;
+        const rawX = (V.x + 1) * .5 * vw;
+        l.x = minX > maxX ? vw * .5 : Math.max(minX, Math.min(maxX, rawX));
+        const minY = topMin + 1.3 * l.h, maxY = botMax + .3 * l.h;
+        const rawY = (1 - V.y) * .5 * vh;
+        l.y = minY > maxY ? (minY + maxY) * .5 : Math.max(minY, Math.min(maxY, rawY));
+        l.cy = l.y - .8 * l.h;
+        l.nextO = o;
+        activeLabels.push(l);
+      }
+      if (activeLabels.length > 1) {
+        activeLabels.sort((a, b) => a.cy - b.cy);
+        for (let pass = 0; pass < 3; pass++) {
+          let moved = false;
+          for (let i = 0; i < activeLabels.length; i++) {
+            const a = activeLabels[i];
+            for (let j = i + 1; j < activeLabels.length; j++) {
+              const b = activeLabels[j];
+              if (Math.abs(a.x - b.x) >= (a.w + b.w) * .5 + 8) continue;
+              const minDY = (a.h + b.h) * .5 + 6;
+              const dy = b.cy - a.cy;
+              if (dy < minDY) {
+                const push = (minDY - dy) * .5;
+                a.y -= push; b.y += push;
+                a.cy -= push; b.cy += push;
+                moved = true;
+              }
+            }
+          }
+          for (let i = 0; i < activeLabels.length; i++) {
+            const l = activeLabels[i];
+            const minY = topMin + 1.3 * l.h, maxY = botMax + .3 * l.h;
+            l.y = minY > maxY ? (minY + maxY) * .5 : Math.max(minY, Math.min(maxY, l.y));
+            l.cy = l.y - .8 * l.h;
+          }
+          if (!moved) break;
+        }
+      }
+      for (let i = 0; i < activeLabels.length; i++) {
+        const l = activeLabels[i];
+        l.el.style.transform = `translate(${Math.round(l.x)}px,${Math.round(l.y)}px) translate(-50%,-130%)`;
+        if (l.o !== l.nextO) {
+          l.el.style.opacity = l.nextO;
+          l.el.style.visibility = 'visible';
+          l.o = l.nextO;
+        }
+      }
     }
     R.render(scene, cam);
   }
 
   function changed() {
-    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, glow.p, glow.f, glow.h, glow.s, ...Object.values(labelAlpha)];
+    const a = [view.px, view.py, view.pz, view.tx, view.ty, view.tz, CUT.constant, innerWidth, innerHeight, hoverId, glow.p, glow.f, glow.h, glow.s, ...Object.values(labelAlpha)];
     let d = a.length !== KS.length;
     for (let i = 0; !d && i < a.length; i++) if (a[i] !== KS[i]) d = true;
     if (d) { KS.length = 0; KS.push(...a); }
@@ -194,8 +268,13 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pi
   }
 
   /* ---------- public API ---------- */
-  function setLabels(items) { labels = items.map((l) => ({ ...l, o: -1 })); }
+  function setLabels(items) {
+    labels = items.map((l) => ({ ...l, o: -1, w: 0, h: 0, x: 0, y: 0, cy: 0, nextO: 0 }));
+    lastLabelVW = 0;
+    lastLabelVH = 0;
+  }
   function setVisible(v) { vis = v; syncRun(); }
+  function setHover(id) { hoverId = id || null; }
   /** Screen-space click/tap pick against the component hit boxes. Returns a component id or null. */
   function pick(clientX, clientY) {
     if (!ready || disposed || !cam || CUT.constant > 1.5) return null;
@@ -224,5 +303,5 @@ export function createEngine(canvas, { reducedMotion = false, labelCount = 0, pi
     if (R) R.dispose(); // the context itself is kept so React StrictMode can re-create the engine on the same canvas
   }
 
-  return { init, view, cut: CUT, glow, labelAlpha, setLabels, setVisible, pick, showStaticView, resize, dispose };
+  return { init, view, cut: CUT, glow, labelAlpha, setLabels, setVisible, setHover, pick, showStaticView, resize, dispose };
 }

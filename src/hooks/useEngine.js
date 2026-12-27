@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createEngine } from '../three/createEngine';
 import { LABELS, PICK_BOXES } from '../config/story';
 
@@ -12,6 +12,13 @@ export function useEngine(canvasRef, reducedMotion) {
   const [engine, setEngine] = useState(null);
   const [status, setStatus] = useState('loading');
   const [progress, setProgress] = useState({ value: 0, text: 'در حال آماده‌سازی' });
+  const [attempt, setAttempt] = useState(0);
+
+  const retry = useCallback(() => {
+    setStatus('loading');
+    setProgress({ value: 0, text: 'در حال آماده‌سازی' });
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     let dead = false, eng = null;
@@ -27,7 +34,7 @@ export function useEngine(canvasRef, reducedMotion) {
       }
     })();
     return () => { dead = true; if (eng) eng.dispose(); setEngine(null); };
-  }, [canvasRef, reducedMotion]);
+  }, [canvasRef, reducedMotion, attempt]);
 
-  return { engine, status, progress };
+  return { engine, status, progress, retry };
 }
